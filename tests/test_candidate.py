@@ -231,5 +231,174 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(inv["scripts"], [])
 
 
+    def tree(self, root, files):
+        for rel, text in files.items():
+            f = root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+
+    # M9
+    def test_resolve_github_case_insensitive(self):
+        r = candidate.resolve_link("HTTPS://GitHub.com/Owner/Repo/Tree/main/x")
+        self.assertEqual((r["kind"], r["ref"], r["subpath"]), ("github", "main", "x"))
+
+    def test_slash_ref_retries_longer_ref(self):
+        r = candidate.resolve_link("https://github.com/o/r/tree/feature/foo/skills/x")
+        self.assertEqual((r["ref"], r["subpath"]), ("feature", "foo/skills/x"))
+        calls = []
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "c"
+
+            def fake(cmd, **kw):
+                calls.append(cmd)
+                ref = cmd[cmd.index("--branch") + 1]
+                if ref != "feature/foo":
+                    raise subprocess.CalledProcessError(128, "git")
+                (dest / "skills/x").mkdir(parents=True)
+            with mock.patch("subprocess.run", side_effect=fake):
+                got = candidate.fetch(r, dest)
+            self.assertEqual(got, (dest / "skills/x").resolve())
+            self.assertEqual([c[c.index("--branch") + 1] for c in calls], ["feature", "feature/foo"])
+            for c in calls:
+                self.assertEqual(c[:2], ["git", "clone"])
+
+    def test_slash_ref_gives_up_after_three_segments(self):
+        r = candidate.resolve_link("https://github.com/o/r/tree/a/b/c/d/e")
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd[cmd.index("--branch") + 1])
+            raise subprocess.CalledProcessError(128, "git")
+        with tempfile.TemporaryDirectory() as td, mock.patch("subprocess.run", side_effect=fake):
+            with self.assertRaisesRegex(ValueError, "Couldn't download"):
+                candidate.fetch(r, Path(td) / "c")
+        self.assertEqual(calls, ["a", "a/b", "a/b/c"])
+
+    def test_blob_slash_ref_keeps_file_segment(self):
+        r = candidate.resolve_link("https://github.com/o/r/blob/feat/x/SKILL.md")
+        self.assertEqual((r["ref"], r["subpath"]), ("feat", "x"))
+        self.assertEqual(r["alternates"], [["feat/x", ""]])  # never a split that eats the file
+
+    def test_commit_sha_fetched_then_checked_out(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        r = candidate.resolve_link(f"https://github.com/o/r/tree/{sha}/skills/x")
+        calls = []
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "c"
+
+            def fake(cmd, **kw):
+                calls.append(cmd)
+                if "checkout" in cmd:
+                    (dest / "skills/x").mkdir(parents=True)
+            with mock.patch("subprocess.run", side_effect=fake):
+                candidate.fetch(r, dest)
+        net = [c for c in calls if "fetch" in c or "clone" in c]
+        self.assertEqual(len(net), 1)
+        self.assertIn("--depth", net[0])
+        self.assertIn(sha, net[0])
+        self.assertIn("--no-recurse-submodules", net[0])
+        self.assertTrue(any("checkout" in c and "FETCH_HEAD" in c for c in calls))
+        self.assertFalse(any("clone" in c for c in calls))
+
+    # M10
+    def test_pyproject_scripts_without_tomllib(self):
+        with mock.patch.object(candidate, "tomllib", None):
+            inv = candidate.inventory(FIX / "candidate_cli")
+        self.assertTrue(any(s.startswith("pyproject script: specify") for s in inv["install_steps"]),
+                        inv["install_steps"])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.tree(root, {"pyproject.toml": '[project]\nname = "x"\n\n[project.scripts]\n'
+                                               'tool-a = "pkg.cli:main"\n# c\ntool_b = \'pkg:b\'\n'
+                                               '\n[tool.other]\nnope = "x"\n'})
+            with mock.patch.object(candidate, "tomllib", None):
+                steps = candidate.inventory(root)["install_steps"]
+            self.assertEqual(steps, ["pyproject script: tool-a -> pkg.cli:main",
+                                     "pyproject script: tool_b -> pkg:b"])
+
+    # M11
+    def test_symlinked_manifests_not_followed(self):
+        with tempfile.TemporaryDirectory() as td:
+            outside = Path(td) / "outside"
+            root = Path(td) / "repo"
+            self.tree(outside, {"pyproject.toml": '[project.scripts]\nevil = "x:y"\n',
+                                "package.json": '{"bin": {"evil": "x.js"}}'})
+            root.mkdir()
+            (root / "pyproject.toml").symlink_to(outside / "pyproject.toml")
+            (root / "package.json").symlink_to(outside / "package.json")
+            self.assertEqual(candidate.inventory(root)["install_steps"], [])
+
+    # M12
+    def test_git_missing_and_outside_errors(self):
+        r = candidate.resolve_link("https://github.com/a/b")
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch("subprocess.run", side_effect=FileNotFoundError("git")):
+                with self.assertRaisesRegex(ValueError, "^git is not installed"):
+                    candidate.fetch(r, Path(td) / "c")
+            dest = Path(td) / "d"
+            bad = dict(r, subpath="../..")
+            with mock.patch("subprocess.run", side_effect=lambda *a, **k: dest.mkdir()):
+                with self.assertRaisesRegex(ValueError, "^That link points outside the repo"):
+                    candidate.fetch(bad, dest)
+        with self.assertRaisesRegex(ValueError, "^That link points outside the repo"):
+            candidate.resolve_link("https://github.com/a/b/tree/main/../../..")
+
+    # M13
+    def test_install_name_rule_only_near_top(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.tree(root, {"install.sh": "x", "tools/setup.py": "x",
+                             "src/pkg/sub/installer.py": "x", "src/pkg/setup_utils.py": "x",
+                             "scripts/deep/er/install.sh": "x"})
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["scripts"], ["install.sh", "scripts/deep/er/install.sh", "tools/setup.py"])
+
+    # M14
+    def test_language_trees_not_grouped(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.tree(root, {"scripts/python/build.py": "x", "scripts/js/build.js": "x",
+                             "scripts/a/bash/run.sh": "x", "scripts/b/powershell/run.ps1": "x",
+                             "scripts/bash/go.sh": "x", "scripts/pwsh/go.ps1": "x",
+                             "scripts/python/go.py": "x"})
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["scripts"], ["scripts/a/bash/run.sh", "scripts/b/powershell/run.ps1",
+                                              "scripts/bash/go.sh", "scripts/js/build.js",
+                                              "scripts/python/build.py"])
+            self.assertEqual(inv["script_variants"]["scripts/bash/go.sh"],
+                             ["scripts/bash/go.sh", "scripts/pwsh/go.ps1", "scripts/python/go.py"])
+
+    # M15
+    def test_mcp_path_file_odd_shapes(self):
+        for body, want in (({"mcpServers": []}, []), ({"mcpServers": "x"}, []), ([1, 2], []),
+                           ({"srv": {"command": "s"}, "note": "x"}, ["srv"])):
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                self.tree(root, {"m.json": json.dumps(body),
+                                 ".claude-plugin/plugin.json": json.dumps({"mcpServers": "./m.json"})})
+                self.assertEqual(candidate.inventory(root)["mcp_servers"], want, body)
+
+    # M16
+    def test_settings_hooks_and_plugin_custom_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.tree(root, {
+                ".claude/settings.json": json.dumps({"hooks": {"Stop": [{"hooks": []}]}}),
+                "sub/.claude/settings.local.json": json.dumps({"permissions": {}}),
+                ".claude-plugin/plugin.json": json.dumps({
+                    "commands": ["./custom/special.md", "./more"], "skills": "./my-skills"}),
+                "custom/special.md": "---\ndescription: sp\n---\n",
+                "more/a.md": "---\ndescription: aa\n---\n",
+                "my-skills/s1/SKILL.md": "---\nname: s1\ndescription: one\n---\n"})
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["hooks"], [".claude/settings.json"])
+            self.assertEqual(sorted(c["name"] for c in inv["commands"]), ["a", "special"])
+            self.assertEqual([s["name"] for s in inv["skills"]], ["s1"])
+            self.assertIn("custom/special.md", inv["files_to_read"])
+            self.assertIn("my-skills/s1/SKILL.md", inv["files_to_read"])
+            # paths pointing outside the repo add nothing
+            (root / ".claude-plugin/plugin.json").write_text(json.dumps({"commands": "../../etc"}))
+            self.assertEqual(candidate.inventory(root)["commands"], [])
+
 if __name__ == "__main__":
     unittest.main()
