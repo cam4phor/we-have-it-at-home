@@ -286,6 +286,7 @@ class HistoryTest(unittest.TestCase):
             user("\n<task-notification>plan</task-notification>"),
             user(" <user-prompt-submit-hook>plan</user-prompt-submit-hook>"),
             user("<div>plan markup</div>"),
+            user("<artifact-content-authored-by-others/>\nplan from someone else"),
         ])
         s = self.run_summary(kw=["plan"])
         self.assertEqual(s["matched_moments"], 3)
