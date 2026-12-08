@@ -14,16 +14,31 @@ except ImportError:  # Python < 3.11
 from .installed import read_frontmatter
 
 _ERR = "Paste a GitHub link or a local folder"
-_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+_SKIP_DIRS = {"node_modules", "__pycache__", "venv"}
+# Maintainer-only folders: not what a user gets. Dot-folders (.github, .git, ...) are skipped too.
+_REPO_ONLY_DIRS = {"tests", "docs"}
+# Extras a user may add later: listed under `optional`, left out of the counts.
+_OPTIONAL_DIRS = {"presets", "extensions", "examples", "variants", "samples", "contrib"}
 _SCRIPT_EXT = {".sh", ".py", ".ps1", ".js", ".ts"}
 _SCRIPT_DIRS = {"scripts", "bin", "hooks"}
+# Per-shell copies of one script (scripts/bash/x.sh, scripts/powershell/x.ps1, scripts/python/x.py).
+_SHELL_DIRS = {"bash", "sh", "zsh", "powershell", "pwsh", "ps", "python", "py", "node", "js"}
+_EXT_PREF = {".sh": 0, ".py": 1, ".js": 2, ".ts": 3, ".ps1": 4}
 _MAX_FILES = 30
+_PLUGIN_JSON = ".claude-plugin/plugin.json"
+_CMD_START = re.compile(
+    r"^(?:uv|uvx|pip|pip3|pipx|npm|npx|brew|curl|/plugin|claude\s+plugin)(?:\s|$)", re.I)
+_PLUGIN_CMD = re.compile(r"^(?:/plugin|claude\s+plugin)(?:\s|$)", re.I)
+_MD_LINK = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
 
 
 def resolve_link(link: str) -> dict:
     link = (link or "").strip()
     if not link:
         raise ValueError(_ERR)
+    if re.match(r"^(?:https?://)?(?:www\.)?github\.com/", link, re.I):
+        # Copied browser links often carry ?tab=..., #readme or a trailing slash.
+        link = re.split(r"[?#]", link, maxsplit=1)[0].rstrip("/")
     m = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(.*))?$", link)
     if not m and re.match(r"^[\w.-]+/[\w.-]+$", link) and not Path(link).expanduser().exists():
         m = re.match(r"^([\w.-]+)/([\w.-]+?)(?:\.git)?()$", link)
@@ -78,7 +93,9 @@ def fetch(resolved: dict, dest: Path) -> Path:
 def _walk(root: Path):
     """Yield (relative posix path, absolute Path) for regular files; never follows links."""
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS
+        in_skills = os.path.basename(dirpath) == "skills"  # skills/docs is a skill, not docs
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+                             and (in_skills or d not in _REPO_ONLY_DIRS)
                              and not os.path.islink(os.path.join(dirpath, d)))
         for f in sorted(filenames):
             p = Path(dirpath) / f
@@ -131,43 +148,136 @@ def _install_steps(root: Path, readme_text: str) -> list:
             if key in scr:
                 steps.append(f"package.json {key}: {scr[key]}")
     n = 0
+    fenced = False
     for line in readme_text.splitlines():
         s = line.strip()
-        if s and not s.startswith("#") and "install" in s.lower():
-            steps.append(s[:200])
-            n += 1
-            if n >= 10:
-                break
+        if s.startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if fenced and s.startswith("$ "):
+            s = s[2:].strip()
+        if not s or s.startswith(("#", "|")) or not _MD_LINK.sub("", s).strip(" -*+.,;:"):
+            continue  # headings, comments, table rows, link-only lines
+        if not (fenced or _CMD_START.match(s)):
+            continue  # prose that mentions installing is not a step
+        if "install" not in s.lower() and not _PLUGIN_CMD.match(s):
+            continue
+        if s[:200] in steps:
+            continue
+        steps.append(s[:200])
+        n += 1
+        if n >= 10:
+            break
     return steps
+
+
+def _inside(root: Path, rel: str):
+    """Relative posix path of `rel` under root if it is a regular file inside root, else None."""
+    if not isinstance(rel, str) or not rel.strip():
+        return None
+    base = root.resolve()
+    target = (base / rel.strip()).resolve()
+    if base not in target.parents or not target.is_file():
+        return None
+    return target.relative_to(base).as_posix()
+
+
+def _plugin_json(root: Path, hooks: list, mcp: list) -> bool:
+    """Add hooks and MCP servers declared in .claude-plugin/plugin.json. True if the file exists."""
+    pj = root / _PLUGIN_JSON
+    if not pj.is_file() or pj.is_symlink() or (root / ".claude-plugin").is_symlink():
+        return False
+    data = _json(pj)
+
+    def paths(v):
+        if isinstance(v, str):
+            return [v]
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+    h = data.get("hooks")
+    if isinstance(h, dict):
+        if _PLUGIN_JSON not in hooks:
+            hooks.append(_PLUGIN_JSON)
+    for rel in paths(h):
+        rel = _inside(root, rel)
+        if rel and rel not in hooks:
+            hooks.append(rel)
+    m = data.get("mcpServers")
+    servers = [m] if isinstance(m, dict) else []
+    for rel in paths(m):
+        rel = _inside(root, rel)
+        if rel:
+            d = _json(root / rel)
+            servers.append(d.get("mcpServers") if isinstance(d.get("mcpServers"), dict) else d)
+    for sv in servers:
+        mcp.extend(k for k in sv if k not in mcp)
+    return True
+
+
+def _group_scripts(rels: list) -> dict:
+    """One entry per script stem across shell copies: {primary path: [all variant paths]}."""
+    groups = {}
+    for rel in rels:
+        parts = rel.split("/")
+        folder = "/".join(p for p in parts[:-1] if p.lower() not in _SHELL_DIRS)
+        stem = os.path.splitext(parts[-1])[0].lower().replace("_", "-")
+        groups.setdefault((folder, stem), []).append(rel)
+    out = {}
+    for variants in groups.values():
+        variants.sort()
+        primary = min(variants, key=lambda r: (_EXT_PREF.get(os.path.splitext(r)[1].lower(), 9), r))
+        out[primary] = variants
+    return dict(sorted(out.items()))
 
 
 def inventory(root: Path) -> dict:
     root = Path(root)
     skills, commands, hooks, scripts, mcp = [], [], [], [], []
+    optional, optional_scripts = [], []
     readme = None
     for rel, p in _walk(root):
         parts = rel.split("/")
         name = parts[-1]
+        is_optional = bool(_OPTIONAL_DIRS & set(parts[:-1]))
         if name == "SKILL.md":
-            skills.append(_entry(p.parent.name if len(parts) > 1 else root.name, rel, p))
+            e = _entry(p.parent.name if len(parts) > 1 else root.name, rel, p)
             fm = read_frontmatter(p)
             if fm.get("name"):
-                skills[-1]["name"] = fm["name"]
+                e["name"] = fm["name"]
+            if is_optional:
+                optional.append(dict(e, kind="skill"))
+            else:
+                skills.append(e)
         elif name.lower().endswith(".md") and "commands" in parts[:-1]:
-            commands.append(_entry(name[:-3], rel, p))
+            e = _entry(name[:-3], rel, p)
+            if is_optional:
+                optional.append(dict(e, kind="command"))
+            else:
+                commands.append(e)
         if name == "hooks.json":
-            hooks.append(rel)
-        if name == ".mcp.json":
+            if is_optional:
+                optional.append({"name": parts[-2] if len(parts) > 1 else name,
+                                 "description": "", "path": rel, "kind": "hooks"})
+            else:
+                hooks.append(rel)
+        if name == ".mcp.json" and not is_optional:
             servers = _json(p).get("mcpServers")
             if isinstance(servers, dict):
-                mcp.extend(servers)
+                mcp.extend(k for k in servers if k not in mcp)
         ext = os.path.splitext(name)[1].lower()
         if ext in _SCRIPT_EXT and (_SCRIPT_DIRS & set(parts[:-1])
                                    or name.lower().startswith(("install", "setup"))):
-            scripts.append(rel)
+            (optional_scripts if is_optional else scripts).append(rel)
         if parts == [name] and name.lower().startswith("readme") and (
                 readme is None or name.lower() == "readme.md"):
             readme = p
+    has_plugin_json = _plugin_json(root, hooks, mcp)
+    script_variants = _group_scripts(scripts)
+    scripts = list(script_variants)
+    for primary, variants in _group_scripts(optional_scripts).items():
+        optional.append({"name": os.path.splitext(os.path.basename(primary))[0], "description": "",
+                         "path": primary, "kind": "script", "variants": variants})
+    optional.sort(key=lambda o: o["path"])
     readme_text = _read(readme) if readme else ""
     desc_chars = sum(len(e["name"]) + len(e["description"]) for e in skills + commands)
     sizes = {}
@@ -178,6 +288,8 @@ def inventory(root: Path) -> dict:
         tier[rel] = 1
     for e in skills:
         tier[e["path"]] = 0
+    if has_plugin_json:
+        tier[_PLUGIN_JSON] = 0
     for rel in tier:
         try:
             sizes[rel] = (root / rel).stat().st_size
@@ -192,6 +304,8 @@ def inventory(root: Path) -> dict:
         "hooks": hooks,
         "mcp_servers": mcp,
         "scripts": scripts,
+        "script_variants": script_variants,
+        "optional": optional,
         "install_steps": _install_steps(root, readme_text),
         "always_on_tokens": math.ceil(desc_chars / 4),
         "files_to_read": files,

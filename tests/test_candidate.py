@@ -1,3 +1,4 @@
+import json
 import subprocess
 import tempfile
 from unittest import mock
@@ -107,6 +108,107 @@ class CandidateTests(unittest.TestCase):
                 (d / "small.md").write_text("a")
             files = candidate.inventory(root)["files_to_read"]
             self.assertEqual(files[0], "templates/commands/big.md")
+
+    def test_resolve_strips_query_fragment_and_slash(self):
+        for link in ("https://github.com/github/spec-kit?tab=readme-ov-file",
+                     "https://github.com/github/spec-kit#readme",
+                     "https://github.com/github/spec-kit/",
+                     "https://github.com/github/spec-kit/?tab=readme-ov-file#readme"):
+            r = candidate.resolve_link(link)
+            self.assertEqual(r["clone_url"], "https://github.com/github/spec-kit.git", link)
+            self.assertEqual((r["name"], r["subpath"], r["ref"]), ("spec-kit", "", None), link)
+        t = candidate.resolve_link("https://github.com/github/spec-kit/tree/main/templates/?x=1#y")
+        self.assertEqual((t["ref"], t["subpath"]), ("main", "templates"))
+
+    def _speckit(self, root):
+        def w(rel, text="x"):
+            f = root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        w(".github/skills/maint/SKILL.md", "---\nname: maint\ndescription: repo upkeep\n---\n")
+        w(".github/scripts/check.py")
+        w("tests/commands/fake.md", "---\ndescription: test only\n---\n")
+        w("docs/commands/doc.md", "---\ndescription: doc only\n---\n")
+        w("templates/commands/plan.md", "---\ndescription: Create a plan\n---\n")
+        w("templates/commands/tasks.md", "---\ndescription: Make tasks\n---\n")
+        w("presets/lean/commands/plan.md", "---\ndescription: Lean plan variant here\n---\n")
+        w("extensions/git/commands/commit.md", "---\ndescription: Commit\n---\n")
+        w("extensions/git/scripts/bash/auto-commit.sh")
+        w("scripts/bash/create-new-feature.sh")
+        w("scripts/powershell/create-new-feature.ps1")
+        w("scripts/python/create_new_feature.py")
+        w("scripts/bash/setup-plan.sh")
+        w("scripts/powershell/setup-plan.ps1")
+        w("README.md", "# Kit\n\nRun these commands to install it.\n\n"
+                       "| Install a bundle | [Bundle](https://x.example/install) |\n"
+                       "- [Installation](https://x.example/installation.html)\n\n"
+                       "```bash\nuv tool install kit-cli\nkit init demo\n```\n\n"
+                       "npx kit-install now\n")
+
+    def test_inventory_speckit_shaped(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._speckit(root)
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["skills"], [])
+            self.assertEqual(sorted(c["path"] for c in inv["commands"]),
+                             ["templates/commands/plan.md", "templates/commands/tasks.md"])
+            self.assertEqual(sorted((o["kind"], o["path"]) for o in inv["optional"]), [
+                ("command", "extensions/git/commands/commit.md"),
+                ("command", "presets/lean/commands/plan.md"),
+                ("script", "extensions/git/scripts/bash/auto-commit.sh")])
+            for o in inv["optional"]:
+                self.assertEqual(set(o) >= {"name", "description", "path"}, True)
+            self.assertEqual(inv["scripts"], ["scripts/bash/create-new-feature.sh",
+                                              "scripts/bash/setup-plan.sh"])
+            self.assertEqual(inv["script_variants"]["scripts/bash/create-new-feature.sh"], [
+                "scripts/bash/create-new-feature.sh", "scripts/powershell/create-new-feature.ps1",
+                "scripts/python/create_new_feature.py"])
+            self.assertEqual(inv["install_steps"], ["uv tool install kit-cli", "npx kit-install now"])
+            self.assertEqual(inv["always_on_tokens"],
+                             -(-(len("plan") + len("Create a plan") + len("tasks") + len("Make tasks")) // 4))
+            self.assertIn("scripts/bash/create-new-feature.sh", inv["files_to_read"])
+            self.assertNotIn("scripts/powershell/create-new-feature.ps1", inv["files_to_read"])
+            for f in inv["files_to_read"]:
+                self.assertFalse(f.startswith((".github", "tests/", "docs/", "presets/", "extensions/")), f)
+
+    def test_skill_folder_named_docs_is_kept(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "skills/docs").mkdir(parents=True)
+            (root / "skills/docs/SKILL.md").write_text("---\nname: docs\ndescription: d\n---\n")
+            self.assertEqual([s["name"] for s in candidate.inventory(root)["skills"]], ["docs"])
+
+    def test_plugin_json_inline_hooks_and_mcp(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin/plugin.json").write_text(json.dumps({
+                "name": "p",
+                "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "x"}]}]},
+                "mcpServers": {"gamma": {"command": "g"}}}))
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["hooks"], [".claude-plugin/plugin.json"])
+            self.assertEqual(inv["mcp_servers"], ["gamma"])
+            self.assertEqual(inv["files_to_read"][0], ".claude-plugin/plugin.json")
+
+    def test_plugin_json_hook_and_mcp_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".claude-plugin").mkdir()
+            (root / "cfg").mkdir()
+            (root / "cfg/my-hooks.json").write_text("{}")
+            (root / "cfg/servers.json").write_text(json.dumps({"mcpServers": {"delta": {}}}))
+            (root / ".claude-plugin/plugin.json").write_text(json.dumps({
+                "hooks": "./cfg/my-hooks.json", "mcpServers": "./cfg/servers.json"}))
+            inv = candidate.inventory(root)
+            self.assertEqual(inv["hooks"], ["cfg/my-hooks.json"])
+            self.assertEqual(inv["mcp_servers"], ["delta"])
+            self.assertIn("cfg/my-hooks.json", inv["files_to_read"])
+
+    def test_plugin_fixture_lists_plugin_json(self):
+        inv = candidate.inventory(FIX / "candidate_plugin")
+        self.assertIn(".claude-plugin/plugin.json", inv["files_to_read"])
 
 
 if __name__ == "__main__":
