@@ -36,6 +36,8 @@ def resolve_link(link: str) -> dict:
             sub = parts[2:]
             if parts[0] == "blob":
                 sub = sub[:-1]  # a file link means that file's folder
+            if ".." in sub or "." in sub:
+                raise ValueError(_ERR)
             subpath = "/".join(sub)
         return {
             "kind": "github",
@@ -58,9 +60,19 @@ def fetch(resolved: dict, dest: Path) -> Path:
     if resolved.get("ref"):
         cmd += ["--branch", resolved["ref"]]
     cmd += [resolved["clone_url"], str(dest)]
-    subprocess.run(cmd, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1", "GIT_TERMINAL_PROMPT": "0"},
-                   timeout=120, check=True)
-    return Path(dest) / resolved["subpath"]
+    try:
+        subprocess.run(cmd, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1", "GIT_TERMINAL_PROMPT": "0"},
+                       timeout=120, check=True)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        raise ValueError(f"Couldn't download {resolved['clone_url']}: "
+                         "check the link is public and the branch exists.") from None
+    base = Path(dest).resolve()
+    target = (base / resolved["subpath"]).resolve()
+    if target != base and base not in target.parents:
+        raise ValueError(_ERR)
+    if not target.is_dir():
+        raise ValueError(f"That folder isn't in the repo: {resolved['subpath']}")
+    return target
 
 
 def _walk(root: Path):
@@ -157,15 +169,21 @@ def inventory(root: Path) -> dict:
                 readme is None or name.lower() == "readme.md"):
             readme = p
     readme_text = _read(readme) if readme else ""
-    desc_chars = sum(len(e["name"]) + len(e["description"]) for e in skills)
+    desc_chars = sum(len(e["name"]) + len(e["description"]) for e in skills + commands)
     sizes = {}
-    chosen = [e["path"] for e in skills] + [e["path"] for e in commands] + hooks + scripts
-    for rel in dict.fromkeys(chosen):
+    tier = {}
+    for rel in scripts:
+        tier[rel] = 1 if os.path.basename(rel).lower().startswith(("install", "setup")) else 2
+    for rel in hooks + [e["path"] for e in commands]:
+        tier[rel] = 1
+    for e in skills:
+        tier[e["path"]] = 0
+    for rel in tier:
         try:
             sizes[rel] = (root / rel).stat().st_size
         except OSError:
             sizes[rel] = 0
-    files = sorted(sizes, key=lambda r: (sizes[r], r))[:_MAX_FILES]
+    files = sorted(tier, key=lambda r: (tier[r], sizes[r], r))[:_MAX_FILES]
     return {
         "name": root.name,
         "readme_head": "\n".join(readme_text.splitlines()[:60]),
@@ -175,6 +193,6 @@ def inventory(root: Path) -> dict:
         "mcp_servers": mcp,
         "scripts": scripts,
         "install_steps": _install_steps(root, readme_text),
-        "always_on_tokens": math.ceil(desc_chars / 4) if skills else 0,
+        "always_on_tokens": math.ceil(desc_chars / 4),
         "files_to_read": files,
     }

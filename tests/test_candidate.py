@@ -1,4 +1,6 @@
+import subprocess
 import tempfile
+from unittest import mock
 import unittest
 from pathlib import Path
 
@@ -51,6 +53,48 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(inv["hooks"], ["hooks/hooks.json"])
         self.assertEqual(sorted(inv["mcp_servers"]), ["alpha", "beta"])
         self.assertGreater(inv["always_on_tokens"], 0)
+
+    def test_resolve_rejects_traversal(self):
+        with self.assertRaises(ValueError):
+            candidate.resolve_link("https://github.com/a/b/tree/main/../../..")
+
+    def test_fetch_errors_are_friendly(self):
+        r = candidate.resolve_link("https://github.com/a/b/tree/main/nope")
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "c"
+            with mock.patch("subprocess.run", side_effect=subprocess.CalledProcessError(128, "git")):
+                with self.assertRaisesRegex(ValueError, "Couldn't download"):
+                    candidate.fetch(r, dest)
+            with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("git", 120)):
+                with self.assertRaisesRegex(ValueError, "Couldn't download"):
+                    candidate.fetch(r, dest)
+
+            def fake(*a, **k):
+                dest.mkdir()
+            with mock.patch("subprocess.run", side_effect=fake):
+                with self.assertRaisesRegex(ValueError, "isn't in the repo"):
+                    candidate.fetch(r, dest)
+            dest2 = Path(td) / "d"
+            bad = dict(r, subpath="../..")
+            with mock.patch("subprocess.run", side_effect=lambda *a, **k: dest2.mkdir()):
+                with self.assertRaises(ValueError):
+                    candidate.fetch(bad, dest2)
+
+    def test_files_to_read_priority_and_commands_counted(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "skills/big").mkdir(parents=True)
+            (root / "skills/big/SKILL.md").write_text("---\nname: big\ndescription: abcd\n---\n" + "x" * 5000)
+            (root / "commands").mkdir()
+            (root / "commands/cmd.md").write_text("---\ndescription: efgh\n---\n" + "y" * 5000)
+            (root / "scripts").mkdir()
+            for i in range(40):
+                (root / f"scripts/s{i}.sh").write_text("echo")
+            inv = candidate.inventory(root)
+            self.assertEqual(len(inv["files_to_read"]), 30)
+            self.assertEqual(inv["files_to_read"][0], "skills/big/SKILL.md")
+            self.assertEqual(inv["files_to_read"][1], "commands/cmd.md")
+            self.assertEqual(inv["always_on_tokens"], -(-(len("big") + 4 + len("cmd") + 4) // 4))
 
 
 if __name__ == "__main__":
