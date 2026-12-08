@@ -101,7 +101,9 @@ def _read_session(path):
 
 
 def _is_correction(text):
-    return _INTERRUPT in text or bool(_CORRECTION.match(text.strip().lower()))
+    if any(ln.lstrip().startswith(_INTERRUPT) for ln in text.split("\n")):
+        return True
+    return bool(_CORRECTION.match(text.strip().lower()))
 
 
 def _keyword_snippet(text, keywords):
@@ -159,6 +161,8 @@ def summarize(projects_dir, keywords, installed_names, now):
                 last_skill, remaining = value, 3
                 continue
             text = value
+            if text.startswith(_SKIP_PREFIXES):
+                continue  # wrappers are not prompts: no correction, no window use
             correction = _is_correction(text)
             if correction:
                 corr_total += 1
@@ -166,7 +170,7 @@ def summarize(projects_dir, keywords, installed_names, now):
                 remaining -= 1
                 if correction:
                     near[last_skill] = near.get(last_skill, 0) + 1
-            if text.lstrip().startswith(_INTERRUPT) or text.startswith(_SKIP_PREFIXES):
+            if text.lstrip().startswith(_INTERRUPT):
                 continue
             if len(firsts) < _PER_SESSION_FIRST:
                 firsts.append(snippet(text))

@@ -121,6 +121,19 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(s["corrections"]["near_skill"], {"alpha": 1})
         self.assertEqual(s["first_prompts"], [])
 
+    def test_wrapper_prompts_are_not_corrections(self):
+        self.write("s1.jsonl", [
+            skill_call("alpha", "t1"),
+            user("This session is being continued ... [Request interrupted by user for tool use]"),
+            user("<command-name>/stop</command-name> no"),
+            user("Caveat: no"),
+            user("fine"),
+            user("nope"),  # 2nd real prompt after the skill: still in window
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["corrections"]["total"], 1)
+        self.assertEqual(s["corrections"]["near_skill"], {"alpha": 1})
+
     def test_keyword_snippets_scrubbed(self):
         secret = "sk-ant-api03-" + "A1b2C3d4" * 10
         self.write("s1.jsonl", [
