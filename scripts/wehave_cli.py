@@ -1,8 +1,13 @@
 """Command line for we-have-it-at-home. Prints JSON only; errors as {"error": ...} with exit 2."""
-import argparse
 import json
-import shutil
 import sys
+
+if sys.version_info < (3, 10):  # checked before anything newer is imported
+    sys.stdout.write(json.dumps({"error": "Needs Python 3.10 or newer"}) + "\n")
+    sys.exit(2)
+
+import argparse
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,9 +44,9 @@ def cmd_fetch(a):
         out = Path(a.out).expanduser() if a.out else _default_run_dir()
         dest = out / "candidate"
         root = None
+        out.mkdir(parents=True, exist_ok=True)
         try:
             if resolved["kind"] == "github":
-                out.mkdir(parents=True, exist_ok=True)
                 if dest.is_symlink():
                     dest.unlink()
                 elif dest.exists():
@@ -51,7 +56,9 @@ def cmd_fetch(a):
             if resolved["kind"] == "github" and dest.exists() and not dest.is_symlink():
                 shutil.rmtree(dest, ignore_errors=True)
             raise
-        emit({"root": str(root), "run_dir": str(out), "inventory": candidate.inventory(root)})
+        inv = candidate.inventory(root)
+        inv["name"] = resolved["name"]  # the repo's name, not the "candidate" clone folder
+        emit({"root": str(root), "run_dir": str(out), "inventory": inv})
     except ValueError as e:
         raise CliError(str(e))
 

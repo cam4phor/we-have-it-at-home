@@ -86,6 +86,56 @@ class CliTest(unittest.TestCase):
         self.assertEqual(d["page"], str(out))
         self.assertTrue(out.read_text().startswith("<!"))
 
+    def test_fetch_local_creates_run_dir(self):
+        out = Path(self.tmp.name) / "fresh" / "run"
+        d = self.ok("fetch", str(FIX / "candidate_cli"), "--out", str(out))
+        self.assertEqual(d["run_dir"], str(out))
+        self.assertTrue(out.is_dir())
+
+    def test_old_python_gets_json_error(self):
+        code = ("import sys,runpy; sys.version_info=(3,9,6); sys.argv=['wehave_cli','installed'];"
+                "runpy.run_path(sys.argv_path, run_name='__main__')").replace(
+                    "sys.argv_path", repr(str(CLI)))
+        p = subprocess.run(["python3", "-I", "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertEqual(json.loads(p.stdout), {"error": "Needs Python 3.10 or newer"})
+        self.assertNotIn("Traceback", p.stderr)
+
+    @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system python")
+    def test_system_python_no_traceback(self):
+        p = subprocess.run(["/usr/bin/python3", "-I", str(CLI), "installed"], capture_output=True,
+                           text=True, env={**os.environ, "HOME": str(self.home)})
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn(p.returncode, (0, 2))
+        json.loads(p.stdout)
+
+    @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system python")
+    def test_modules_import_on_system_python(self):
+        code = ("import sys; sys.path.insert(0, %r); "
+                "import wehave.installed, wehave.candidate, wehave.history, wehave.page, wehave.scrub"
+                % str(ROOT / "scripts"))
+        p = subprocess.run(["/usr/bin/python3", "-I", "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_fetch_github_name_is_repo_name(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        from unittest import mock
+        import wehave_cli
+
+        def fake_fetch(resolved, dest):
+            (dest / "templates" / "commands").mkdir(parents=True)
+            return dest
+        out = Path(self.tmp.name) / "gh"
+        buf = io.StringIO()
+        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch), \
+                redirect_stdout(buf):
+            wehave_cli.cmd_fetch(SimpleNamespace(link="https://github.com/github/spec-kit", out=str(out)))
+        d = json.loads(buf.getvalue())
+        self.assertEqual(d["inventory"]["name"], "spec-kit")
+        self.assertTrue(d["root"].endswith("candidate"))
+
 
 if __name__ == "__main__":
     unittest.main()
