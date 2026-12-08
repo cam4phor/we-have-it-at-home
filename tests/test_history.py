@@ -1,0 +1,172 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from wehave.history import summarize
+
+NOW = datetime(2026, 12, 8, tzinfo=timezone.utc)
+
+
+def user(text, ts="2026-12-01T15:00:00.000Z", cwd="/Users/x/app", **extra):
+    rec = {"type": "user", "isSidechain": False, "timestamp": ts, "cwd": cwd,
+           "message": {"role": "user", "content": text}}
+    rec.update(extra)
+    return rec
+
+
+def skill_call(name, tool_id, msg_id="msg_1", ts="2026-12-01T15:00:01.000Z"):
+    return {"type": "assistant", "isSidechain": False, "timestamp": ts,
+            "message": {"id": msg_id, "content": [
+                {"type": "tool_use", "id": tool_id, "name": "Skill",
+                 "input": {"skill": name}}]}}
+
+
+def tool_call(name, tool_id, msg_id):
+    return {"type": "assistant", "isSidechain": False,
+            "timestamp": "2026-12-01T15:00:02.000Z",
+            "message": {"id": msg_id, "content": [
+                {"type": "tool_use", "id": tool_id, "name": name, "input": {}}]}}
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.proj = self.root / "-Users-x-app"
+        self.proj.mkdir()
+
+    def write(self, rel, records, raw_lines=()):
+        p = self.root / "-Users-x-app" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        lines = [r if isinstance(r, str) else json.dumps(r, separators=(",", ":"))
+                 for r in records]
+        p.write_text("\n".join(list(lines) + list(raw_lines)) + "\n")
+
+    def run_summary(self, kw=(), installed=()):
+        return summarize(self.root, list(kw), list(installed), NOW)
+
+    def test_counts_sessions_ignores_subagents(self):
+        self.write("s1.jsonl", [user("hello there", ts="2026-11-01T10:00:00.000Z")])
+        self.write("s2.jsonl", [user("again", ts="2026-12-01T10:00:00.000Z")])
+        self.write("s1/subagents/a.jsonl", [user("sub prompt")])
+        s = self.run_summary()
+        self.assertEqual(s["sessions"], 2)
+        self.assertEqual(s["first"], "2026-11-01")
+        self.assertEqual(s["last"], "2026-12-01")
+        self.assertEqual(s["days"], 31)
+        self.assertEqual(s["projects"], ["app"])
+        self.assertNotIn("sub prompt", s["first_prompts"])
+
+    def test_skills_fired_and_never_fired(self):
+        self.write("s1.jsonl", [
+            skill_call("superpowers:brainstorming", "t1", "m1"),
+            skill_call("superpowers:brainstorming", "t1", "m1"),  # same id: once
+            skill_call("superpowers:brainstorming", "t2", "m2"),
+            tool_call("Bash", "t3", "m3"),
+        ])
+        self.write("s2.jsonl", [skill_call("alpha", "t4", "m4")])
+        s = self.run_summary(installed=["alpha", "brainstorming", "gamma", "other:delta"])
+        fired = {f["name"]: f for f in s["skills_fired"]}
+        self.assertEqual(fired["superpowers:brainstorming"]["count"], 2)
+        self.assertEqual(fired["superpowers:brainstorming"]["sessions"], 1)
+        self.assertEqual(fired["alpha"]["sessions"], 1)
+        self.assertEqual(s["skills_fired"][0]["name"], "superpowers:brainstorming")
+        self.assertEqual(s["never_fired"], ["gamma", "other:delta"])
+        self.assertIn(["Bash", 1], s["tool_mix"])
+
+    def test_wrapper_prompts_are_not_prompts(self):
+        self.write("s1.jsonl", [
+            user("<command-name>/foo</command-name>"),
+            user("meta stuff", isMeta=True),
+            user("This session is being continued from x"),
+            user("Caveat: blah"),
+            {"type": "user", "isSidechain": True, "timestamp": "2026-12-01T15:00:00.000Z",
+             "message": {"content": "sidechain words"}},
+            {"type": "user", "timestamp": "2026-12-01T15:00:00.000Z",
+             "message": {"content": [{"type": "tool_result", "tool_use_id": "a",
+                                      "content": "result words"}]}},
+            user([{"type": "text", "text": "real list prompt"}, {"type": "image"}]),
+            user("real prompt"),
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["first_prompts"], ["real list prompt", "real prompt"])
+
+    def test_corrections_and_near_skill(self):
+        self.write("s1.jsonl", [
+            user("start"),
+            skill_call("superpowers:brainstorming", "t1"),
+            user("no, that's wrong"),
+            user("fine"),
+            user("ok"),
+            user("later"),
+            user("nope"),  # beyond 3 prompts after the skill call
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["corrections"]["total"], 2)
+        self.assertEqual(s["corrections"]["near_skill"],
+                         {"superpowers:brainstorming": 1})
+
+    def test_interrupt_counts_as_correction(self):
+        self.write("s1.jsonl", [
+            skill_call("alpha", "t1"),
+            {"type": "user", "isSidechain": False, "timestamp": "2026-12-01T15:00:00.000Z",
+             "message": {"content": [{"type": "text",
+                                      "text": "[Request interrupted by user for tool use]"}]}},
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["corrections"]["total"], 1)
+        self.assertEqual(s["corrections"]["near_skill"], {"alpha": 1})
+        self.assertEqual(s["first_prompts"], [])
+
+    def test_keyword_snippets_scrubbed(self):
+        secret = "sk-ant-api03-" + "A1b2C3d4" * 10
+        self.write("s1.jsonl", [
+            user("debug this " + secret),
+            user(("tok " + "ghp_" + "a1B2" * 10 + " ") * 40 + "then DEBUG here"),
+            user(("Zq9" * 11 + " ") * 7 + "x" * 150 + " then debug it"),
+            user("nothing relevant"),
+        ])
+        s = self.run_summary(kw=["debug"])
+        self.assertEqual(s["matched_moments"], 3)
+        self.assertEqual(len(s["snippets"]), 3)
+        for sn in s["snippets"]:
+            self.assertIn("debug", sn.lower())
+            self.assertNotIn("sk-ant", sn)
+            self.assertNotIn("ghp_", sn)
+            self.assertLessEqual(len(sn), 200)
+
+    def test_bad_line_and_huge_line(self):
+        huge = json.dumps({"type": "user", "isSidechain": False,
+                           "message": {"content": [{"type": "tool_result",
+                                                    "content": "x" * 1_500_000}]}})
+        self.write("s1.jsonl", [
+            user("first"),
+            '{"type":"user","message":{"content":"trunc',
+            huge,
+            '{"type":"api-request-blob","data":"' + "y" * 1000 + '"}',
+            user("second"),
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["first_prompts"], ["first", "second"])
+
+    def test_space_after_colon_json(self):
+        self.write("s1.jsonl", [json.dumps(user("spaced"))])
+        self.assertEqual(self.run_summary()["first_prompts"], ["spaced"])
+
+    def test_not_enough_history(self):
+        self.write("s1.jsonl", [user("hi")])
+        s = self.run_summary()
+        self.assertFalse(s["enough_history"])
+
+    def test_enough_history(self):
+        for i in range(10):
+            self.write(f"s{i}.jsonl", [user("hi", ts=f"2026-11-{i + 1:02d}T10:00:00.000Z")])
+        s = self.run_summary()
+        self.assertTrue(s["enough_history"])
+
+
+if __name__ == "__main__":
+    unittest.main()
