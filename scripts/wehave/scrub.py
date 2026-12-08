@@ -7,7 +7,8 @@ _KEY_PATTERNS = [
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"A(?:KIA|SIA)[A-Z0-9]{16}"),
 ]
-# 32+ key-like characters; must mix a digit and a letter so plain words are kept.
+# 32+ key-like characters. Masked when they mix a digit and a letter, or when a 32+ stretch
+# between slashes mixes upper and lower case (letters-only base64); plain words and paths are kept.
 _LONG_RUN = re.compile(r"[A-Za-z0-9_\-+/=]{32,}")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _DIGITS = re.compile(r"\d{6,}")
@@ -17,6 +18,9 @@ def _mask_run(m):
     s = m.group(0)
     if re.search(r"\d", s) and re.search(r"[A-Za-z]", s):
         return "[key]"
+    for part in s.split("/"):
+        if len(part) >= 32 and re.search(r"[A-Z]", part) and re.search(r"[a-z]", part):
+            return "[key]"
     return s
 
 

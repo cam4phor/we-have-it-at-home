@@ -48,3 +48,26 @@ class InstalledTest(unittest.TestCase):
 
     def test_no_project_dir(self):
         self.assertNotIn("delta", {s["name"] for s in installed_skills(self.home, None)})
+
+
+class FrontmatterTest(unittest.TestCase):
+    def fm(self, text, encoding="utf-8"):
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "SKILL.md"
+            f.write_bytes(text.encode(encoding))
+            return read_frontmatter(f)
+
+    def test_blank_line_inside_block_description(self):
+        for style in (">", "|", ">-", "|-"):
+            got = self.fm(f"---\nname: a\ndescription: {style}\n  line one\n\n  line two\nother: x\n---\n")
+            self.assertEqual(got["description"], "line one line two", style)
+            self.assertEqual(got["other"], "x")
+
+    def test_bom(self):
+        got = self.fm("---\nname: bommy\ndescription: d\n---\n", encoding="utf-8-sig")
+        self.assertEqual(got, {"name": "bommy", "description": "d"})
+
+    def test_missing_closing_fence_is_no_frontmatter(self):
+        self.assertEqual(self.fm("---\nname: a\ndescription: d\n" + "body: line\n" * 100), {})
+        self.assertEqual(self.fm("---\nname: a\n" + "k: v\n" * 70 + "---\n"), {})
+        self.assertEqual(self.fm("---\nname: a\n---\n")["name"], "a")

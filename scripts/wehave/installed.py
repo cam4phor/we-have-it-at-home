@@ -6,19 +6,30 @@ import math
 from pathlib import Path
 
 
+_FM_MAX_LINES = 60
+
+
 def read_frontmatter(path: Path) -> dict:
-    """Parse `key: value` lines between `---` fences; indented lines fold into the previous key."""
+    """Parse `key: value` lines between `---` fences; indented lines fold into the previous key.
+
+    No closing fence within the first 60 lines means no frontmatter.
+    """
     try:
-        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            lines = [f.readline() for _ in range(_FM_MAX_LINES + 1)]
     except OSError:
         return {}
+    lines = [ln.rstrip("\r\n") for ln in lines if ln]
     if not lines or lines[0].strip() != "---":
+        return {}
+    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
+    if end is None:
         return {}
     out: dict = {}
     key = None
-    for line in lines[1:]:
-        if line.strip() == "---":
-            break
+    for line in lines[1:end]:
+        if not line.strip():
+            continue  # a blank line inside a folded or literal value keeps the value going
         if line[:1] in (" ", "\t") and key:
             out[key] = (out[key] + " " + line.strip()).strip()
         elif ":" in line:

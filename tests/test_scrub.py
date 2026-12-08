@@ -33,5 +33,17 @@ class ScrubTests(unittest.TestCase):
         self.assertIn("debug", snippet(text, around=500))
 
 
+    def test_mixed_case_letter_runs_masked(self):
+        tok = "aGVsbGXbJsZEhlbGxvVybGRIZWxsbwQkZm"  # base64-like, letters only
+        self.assertGreaterEqual(len(tok), 32)
+        self.assertEqual(scrub(f"t {tok} e"), "t [key] e")
+        self.assertEqual(scrub("x " + "a" * 40 + " y"), "x " + "a" * 40 + " y")
+        self.assertEqual(scrub("x " + "B" * 40 + " y"), "x " + "B" * 40 + " y")
+        word = "pneumonoultramicroscopicsilicovolcanoconiosis"
+        self.assertEqual(scrub(word), word)
+        path = "/Volumes/Work/Projects/SomeThing/Notes/Readme/Drafts"
+        self.assertEqual(scrub(path), path)  # path parts are short, not a token
+        self.assertEqual(len(snippet("a" * 1000)), 200)
+
 if __name__ == "__main__":
     unittest.main()
