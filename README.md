@@ -1,5 +1,28 @@
 # we-have-it-at-home
 
-Point it at a GitHub skill or plugin and it reads your local Claude Code history, then tells you whether to install it, skip it, try it for a while, or swap it for a skill you already have. Everything runs locally with the Python standard library; the only network call is one shallow `git clone` of the link you give.
+Before you install a Claude Code skill, plugin or skills repo, point this at its GitHub link.
+It reads the candidate as text, reads your local Claude Code history and installed skills, and asks you three questions.
+Then it says install, skip, try it for a while, or swap it for a skill you already have, and opens a one-page result.
 
-Install: `/plugin marketplace add chiragvaswani/we-have-it-at-home` then `/plugin install we-have-it-at-home`. Use: `/we-have-it-at-home <link>`.
+## Install
+
+```
+/plugin marketplace add <owner>/we-have-it-at-home
+/plugin install we-have-it-at-home@we-have-it-at-home
+```
+
+`<owner>` is a placeholder for the GitHub account that hosts this repo.
+
+## Use
+
+```
+/we-have-it-at-home <github link>
+```
+
+Example: `/we-have-it-at-home https://github.com/github/spec-kit`. Also takes `owner/repo`, GitHub `tree/...` and `blob/...` links, or a local folder.
+
+Depending on your Claude Code version, the command may show namespaced as `/we-have-it-at-home:we-have-it-at-home` (to be confirmed).
+
+## Privacy
+
+Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow `git clone` of the link you give, and nothing from it is run. Results are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details".
