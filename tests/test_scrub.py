@@ -1,7 +1,7 @@
 import getpass
 import unittest
 
-from wehave.scrub import scrub, snippet
+from wehave.scrub import scrub, snippet, window
 
 
 class ScrubTests(unittest.TestCase):
@@ -44,6 +44,22 @@ class ScrubTests(unittest.TestCase):
         path = "/Volumes/Work/Projects/SomeThing/Notes/Readme/Drafts"
         self.assertEqual(scrub(path), path)  # path parts are short, not a token
         self.assertEqual(len(snippet("a" * 1000)), 200)
+
+    def test_window_drops_cut_words(self):
+        text = "alpha secretpart beta gamma"
+        self.assertEqual(window(text, 8, 22), (" beta ", 16))
+        self.assertEqual(window(text, 0, 100), (text, 0))
+        self.assertEqual(window("x" * 50, 5, 20), ("[key]", 5))
+
+    def test_snippet_of_long_text_is_fast(self):
+        import time
+        t = time.monotonic()
+        out = snippet("x" * 2_000_000)
+        self.assertLess(time.monotonic() - t, 2)
+        self.assertLessEqual(len(out), 200)
+        self.assertEqual(snippet("hi " + "x" * 2_000_000), "hi")
+        key = "sk-ant-api03-" + "q" * 5000
+        self.assertNotIn("q", snippet("start " + key + " tail", around=2000))
 
 if __name__ == "__main__":
     unittest.main()

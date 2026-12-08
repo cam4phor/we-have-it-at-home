@@ -71,7 +71,7 @@ CLI installed > "<run_dir>/installed.json"
 CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json" > "<run_dir>/history.json"
 ```
 
-If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days`, `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets`, `first_prompts`, `enough_history`.
+If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days` (from the first log to today), `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets`, `first_prompts`, `enough_history`.
 
 A keyword matches at the start of a word in any case, so `plan` also finds "Planning" but not "explanation".
 

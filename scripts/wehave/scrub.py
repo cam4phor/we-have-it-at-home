@@ -44,13 +44,41 @@ def scrub(text):
     return text
 
 
+_PAD = 1500  # raw text kept around a snippet before scrubbing
+
+
+def window(text, lo, hi):
+    """(text[lo:hi] without a word cut in half at either edge, start index of what is kept).
+
+    A secret cut in half can lose the part scrub() recognises it by, so a cut word is dropped.
+    A window that is all one cut word is a piece of an over-long token: it becomes "[key]".
+    """
+    lo, hi = max(0, lo), min(len(text), hi)
+    w, start = text[lo:hi], lo
+    cut_lo = lo > 0 and not text[lo - 1].isspace() and w[:1] and not w[0].isspace()
+    cut_hi = hi < len(text) and not text[hi].isspace() and w[-1:] and not w[-1].isspace()
+    if (cut_lo or cut_hi) and not any(c.isspace() for c in w):
+        return "[key]", lo
+    if cut_lo:
+        i = next(i for i, c in enumerate(w) if c.isspace())
+        w, start = w[i:], lo + i
+    if cut_hi:
+        j = max(i for i, c in enumerate(w) if c.isspace())
+        w = w[:j + 1]
+    return w, start
+
+
 def snippet(text, around=None, n=200):
     """Scrubbed, whitespace-collapsed excerpt of at most n chars.
 
-    With `around`, the window is centred on that index (approximate: scrubbing
-    can shorten text before it).
+    Only a bounded stretch of raw text is scrubbed, so long text stays cheap. With `around`,
+    the window is centred on that index (approximate: scrubbing can shorten text before it).
     """
-    text = scrub(text)
-    start = 0 if around is None else max(0, min(around, len(text)) - n // 2)
-    window = text[start:start + 2 * n]
-    return " ".join(window.split())[:n]
+    centre = 0 if around is None else max(0, min(around, len(text)))
+    raw, start = window(text, centre - _PAD if around is not None else 0, centre + 2 * n + _PAD)
+    text = scrub(raw)
+    if around is not None:
+        around = max(0, centre - start)
+    begin = 0 if around is None else max(0, min(around, len(text)) - n // 2)
+    piece = text[begin:begin + 2 * n]
+    return " ".join(piece.split())[:n]

@@ -56,7 +56,7 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(s["sessions"], 2)
         self.assertEqual(s["first"], "2026-11-01")
         self.assertEqual(s["last"], "2026-12-01")
-        self.assertEqual(s["days"], 31)
+        self.assertEqual(s["days"], 38)  # 2026-11-01 up to NOW (2026-12-08)
         self.assertEqual(s["projects"], ["app"])
         self.assertNotIn("sub prompt", s["first_prompts"])
 
@@ -221,6 +221,59 @@ class HistoryTest(unittest.TestCase):
         s = self.run_summary()
         self.assertEqual((s["keywords"], s["matched_moments"], s["matched_sessions"]), ([], 0, 0))
 
+
+    def test_secret_cut_at_window_edge_does_not_leak(self):
+        # The secret starts more than 300 chars before the keyword; scrubbing the digits
+        # between them shrinks the gap so the window's start lands in the snippet.
+        frag = "zqzqzqzqzqzqzqzqzqzqzqzqzq"
+        text = "sk-ant-api03-" + frag * 4 + " " + "7" * 290 + " debug this"
+        self.write("s1.jsonl", [user(text)])
+        s = self.run_summary(kw=["debug"])
+        self.assertEqual(len(s["snippets"]), 1)
+        self.assertNotIn("zqzq", s["snippets"][0])
+        self.assertIn("debug", s["snippets"][0])
+
+    def test_over_long_line_skipped_next_lines_read(self):
+        big = json.dumps(user("huge prompt " + "x" * (9 * 1024 * 1024)), separators=(",", ":"))
+        self.write("s1.jsonl", [user("first"), big, user("second"), user("third")])
+        s = self.run_summary()
+        self.assertEqual(s["first_prompts"], ["first", "second", "third"])
+
+    def test_nested_user_mark_in_assistant_record(self):
+        rec = skill_call("alpha", "t1")
+        rec["message"]["content"][0]["input"]["example"] = {"type": "user", "note": "tool_result"}
+        self.write("s1.jsonl", [rec])
+        s = self.run_summary(installed=["alpha"])
+        self.assertEqual([f["name"] for f in s["skills_fired"]], ["alpha"])
+        self.assertEqual(s["tool_mix"], [["Skill", 1]])
+
+    def test_wrapper_with_leading_whitespace(self):
+        self.write("s1.jsonl", [
+            skill_call("alpha", "t1"),
+            user("\n  This session is being continued ... no"),
+            user("  Caveat: no"),
+            user("real"),
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["first_prompts"], ["real"])
+        self.assertEqual(s["corrections"]["total"], 0)
+
+    def test_resubmitted_prompt_counts_once(self):
+        self.write("s1.jsonl", [
+            user("no, that's wrong", parentUuid="p1", uuid="u1"),
+            user("no, that's wrong", parentUuid="p1", uuid="u2"),  # same prompt sent again
+            user("no, that's wrong", parentUuid="p2", uuid="u3"),  # a new turn
+        ])
+        s = self.run_summary()
+        self.assertEqual(s["corrections"]["total"], 2)
+        self.assertEqual(len(s["first_prompts"]), 2)
+
+    def test_days_measured_up_to_now(self):
+        self.write("s1.jsonl", [user("hi", ts="2026-12-07T10:00:00.000Z")])
+        self.assertEqual(self.run_summary()["days"], 2)
+        # a stamp later than now (clock skew) still counts its own day
+        self.write("s2.jsonl", [user("hi", ts="2026-12-09T10:00:00.000Z")])
+        self.assertEqual(self.run_summary()["days"], 3)
 
 if __name__ == "__main__":
     unittest.main()

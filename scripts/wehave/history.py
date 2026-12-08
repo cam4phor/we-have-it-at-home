@@ -1,14 +1,15 @@
 """Summarize Claude Code session logs: skills used, corrections, keyword moments.
 
-Streams each session file one line at a time and skips lines that cannot matter
-before parsing JSON, so 100+ MB logs stay cheap. Read-only.
+Streams each session file one line at a time (lines over 8 MB, which are tool results,
+are skipped without being held whole) and skips lines that cannot matter before parsing
+JSON, so 100+ MB logs stay cheap. Read-only.
 """
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from .scrub import scrub, snippet
+from .scrub import scrub, snippet, window
 
 _USER_MARKS = (b'"type":"user"', b'"type": "user"')
 _ASSISTANT_MARKS = (b'"type":"assistant"', b'"type": "assistant"')
@@ -18,7 +19,8 @@ _CORRECTION = re.compile(
 _INTERRUPT = "[Request interrupted by user"
 _COMMAND_NAME = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
 _SKIP_PREFIXES = ("<", "This session is being continued", "Caveat:")
-_WINDOW = 300
+_WINDOW = 1500  # raw text kept each side of a keyword before scrubbing
+_MAX_LINE = 8 * 1024 * 1024
 _PER_SESSION_FIRST = 3
 
 
@@ -44,43 +46,65 @@ def _prompt_text(rec):
     return text if text.strip() else None
 
 
+def _lines(f):
+    """Lines of a binary file; a line over _MAX_LINE is skipped without reading it whole."""
+    while True:
+        raw = f.readline(_MAX_LINE)
+        if not raw:
+            return
+        if len(raw) >= _MAX_LINE and not raw.endswith(b"\n"):
+            while True:  # over-long: read past the rest of it in bounded pieces
+                rest = f.readline(_MAX_LINE)
+                if not rest or rest.endswith(b"\n"):
+                    break
+            continue
+        yield raw
+
+
 def _read_session(path):
     """Return dict of facts for one session file."""
     out = {"stamps": [], "cwds": set(), "events": [], "tool_calls": []}
     seen_ids = set()
+    seen_prompts = set()
     try:
         f = open(path, "rb")
     except OSError:
         return out
     with f:
-        for raw in f:
-            is_user = _has(raw, _USER_MARKS)
-            is_assistant = not is_user and _has(raw, _ASSISTANT_MARKS)
-            if not (is_user or is_assistant):
+        for raw in _lines(f):
+            # Cheap byte prefilter, a superset: the parsed "type" decides below.
+            maybe_user = _has(raw, _USER_MARKS)
+            maybe_assistant = _has(raw, _ASSISTANT_MARKS)
+            if not (maybe_user or maybe_assistant):
                 continue
-            if is_user and b'"tool_result"' in raw:
+            if not maybe_assistant and b'"tool_result"' in raw:
                 continue
-            if is_assistant and b'"tool_use"' not in raw:
+            if not maybe_user and b'"tool_use"' not in raw:
                 continue
             try:
                 rec = json.loads(raw.decode("utf-8", "ignore"))
             except ValueError:
                 continue
-            if not isinstance(rec, dict):
+            if not isinstance(rec, dict) or rec.get("type") not in ("user", "assistant"):
                 continue
+            is_user = rec["type"] == "user"
             ts = rec.get("timestamp")
             if isinstance(ts, str) and len(ts) >= 10:
                 out["stamps"].append(ts)
             if is_user and not rec.get("isSidechain") and isinstance(rec.get("cwd"), str):
                 out["cwds"].add(rec["cwd"])
             if is_user:
-                if rec.get("type") != "user":
-                    continue
                 text = _prompt_text(rec)
-                if text is not None:
-                    out["events"].append(("prompt", text, ts))
+                if text is None:
+                    continue
+                if "parentUuid" in rec:  # the same prompt sent again on the same turn: once
+                    key = (rec.get("parentUuid"), text)
+                    if key in seen_prompts:
+                        continue
+                    seen_prompts.add(key)
+                out["events"].append(("prompt", text, ts))
             else:
-                if rec.get("type") != "assistant" or rec.get("isSidechain"):
+                if rec.get("isSidechain"):
                     continue
                 content = (rec.get("message") or {}).get("content")
                 if not isinstance(content, list):
@@ -120,10 +144,11 @@ def _keyword_snippet(text, kw_re):
     if not m:
         return None
     i = m.start()
-    window = scrub(text[max(0, i - _WINDOW):i + _WINDOW])
+    raw, _ = window(text, i - _WINDOW, i + _WINDOW)
+    scrubbed = scrub(raw)
     # Scrubbing shortens text, so locate the keyword again in the scrubbed window.
-    m2 = kw_re.search(window)
-    return snippet(window, around=m2.start() if m2 else 0)
+    m2 = kw_re.search(scrubbed)
+    return snippet(scrubbed, around=m2.start() if m2 else 0)
 
 
 def _slash_names(installed_names):
@@ -144,6 +169,7 @@ def _slash_skill(text, slash_names):
 
 
 def summarize(projects_dir, keywords, installed_names, now):
+    """`now` (a datetime or date) ends the history span: `days` runs from the first log to now."""
     projects_dir = Path(projects_dir)
     keywords = list(dict.fromkeys(k.strip().lower() for k in keywords if k and k.strip()))
     kw_re = _keyword_re(keywords)
@@ -191,7 +217,7 @@ def summarize(projects_dir, keywords, installed_names, now):
                 last_skill, remaining = name, 3
                 continue
             text = value
-            if text.startswith(_SKIP_PREFIXES):
+            if text.lstrip().startswith(_SKIP_PREFIXES):
                 continue  # wrappers are not prompts: no correction, no window use
             correction = _is_correction(text)
             if correction:
@@ -217,8 +243,12 @@ def summarize(projects_dir, keywords, installed_names, now):
     last = dates[-1] if dates else None
     days = 0
     if first:
+        today = now.date() if isinstance(now, datetime) else now
         try:
-            days = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
+            end = date.fromisoformat(last)
+            if isinstance(today, date) and today > end:
+                end = today
+            days = (end - date.fromisoformat(first)).days + 1
         except ValueError:
             days = 0
 
