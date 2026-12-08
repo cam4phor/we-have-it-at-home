@@ -72,23 +72,61 @@ def _skills_in(root: Path, prefix: str, source: str):
         yield _entry(prefix + f.parent.name, "skill", source, f)
 
 
+def _commands_in(root: Path, prefix: str, source: str):
+    for f in sorted(Path(root).glob("commands/*.md")):
+        if f.is_file():
+            yield _entry(prefix + f.stem, "command", source, f)
+
+
+def _same_dir(a, b) -> bool:
+    try:
+        return Path(a).expanduser().resolve() == Path(b).expanduser().resolve()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _pick_install(entries, scope: str, project_dir):
+    """The installed_plugins entry for where the plugin was enabled, else the first."""
+    if not isinstance(entries, list) or not entries:
+        return None
+    for e in entries:
+        if not isinstance(e, dict) or e.get("scope") != scope:
+            continue
+        if scope == "user" or not e.get("projectPath") or (
+                project_dir and _same_dir(e["projectPath"], project_dir)):
+            return e
+    return entries[0] if isinstance(entries[0], dict) else None
+
+
 def installed_skills(claude_home: Path, project_dir: Path | None) -> list:
     claude_home = Path(claude_home)
     out = list(_skills_in(claude_home, "", "user"))
+    out += list(_commands_in(claude_home, "", "user"))
+    settings = [("user", claude_home / "settings.json")]
     if project_dir:
-        out += list(_skills_in(Path(project_dir) / ".claude", "", "project"))
-    enabled = _load_json(claude_home / "settings.json").get("enabledPlugins")
+        proj = Path(project_dir) / ".claude"
+        out += list(_skills_in(proj, "", "project"))
+        out += list(_commands_in(proj, "", "project"))
+        # Later files win, as in Claude Code: user, then project, then local.
+        settings += [("project", proj / "settings.json"), ("local", proj / "settings.local.json")]
+    enabled = {}
+    for scope, f in settings:
+        e = _load_json(f).get("enabledPlugins")
+        if isinstance(e, dict):
+            for key, on in e.items():
+                enabled[key] = scope if on else None
     plugins = _load_json(claude_home / "plugins" / "installed_plugins.json").get("plugins")
-    if isinstance(enabled, dict) and isinstance(plugins, dict):
-        for key, on in enabled.items():
-            if not on or key not in plugins:
-                continue
-            try:
-                root = Path(plugins[key][0]["installPath"])
-            except (IndexError, KeyError, TypeError):
-                continue
-            plugin = key.split("@", 1)[0]
-            out += list(_skills_in(root, plugin + ":", "plugin:" + plugin))
-            for f in sorted(root.glob("commands/*.md")):
-                out.append(_entry(plugin + ":" + f.stem, "command", "plugin:" + plugin, f))
+    if not isinstance(plugins, dict):
+        return out
+    for key, scope in enabled.items():
+        if not scope or key not in plugins:
+            continue
+        entry = _pick_install(plugins[key], scope, project_dir)
+        try:
+            root = Path(entry["installPath"])
+        except (KeyError, TypeError):
+            continue
+        plugin = key.split("@", 1)[0]
+        out += list(_skills_in(root, plugin + ":", "plugin:" + plugin))
+        out += list(_commands_in(root, plugin + ":", "plugin:" + plugin))
     return out

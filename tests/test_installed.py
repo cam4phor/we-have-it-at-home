@@ -49,6 +49,40 @@ class InstalledTest(unittest.TestCase):
     def test_no_project_dir(self):
         self.assertNotIn("delta", {s["name"] for s in installed_skills(self.home, None)})
 
+    def w(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_commands_and_project_enabled_plugins(self):
+        proj = Path(self.tmp.name) / "proj"
+        self.w(self.home / "commands/hello.md", "---\ndescription: say hi\n---\n")
+        self.w(proj / ".claude/commands/pc.md", "---\ndescription: project cmd\n---\n")
+        cache = Path(self.tmp.name) / "cache"
+        self.w(cache / "r-user/skills/old/SKILL.md", "---\ndescription: o\n---\n")
+        self.w(cache / "r-proj/skills/new/SKILL.md", "---\ndescription: n\n---\n")
+        self.w(cache / "s/skills/sx/SKILL.md", "---\ndescription: s\n---\n")
+        f = self.home / "plugins" / "installed_plugins.json"
+        data = json.loads(f.read_text())
+        data["plugins"]["r@mkt"] = [
+            {"scope": "user", "installPath": str(cache / "r-user")},
+            {"scope": "project", "projectPath": str(proj), "installPath": str(cache / "r-proj")}]
+        data["plugins"]["s@mkt"] = [{"scope": "local", "projectPath": str(proj),
+                                     "installPath": str(cache / "s")}]
+        f.write_text(json.dumps(data))
+        self.w(proj / ".claude/settings.json", json.dumps({"enabledPlugins": {"r@mkt": True}}))
+        self.w(proj / ".claude/settings.local.json",
+               json.dumps({"enabledPlugins": {"s@mkt": True, "p@mkt": False}}))
+        got = {x["name"]: x for x in installed_skills(self.home, proj)}
+        self.assertEqual(got["hello"]["kind"], "command")
+        self.assertEqual(got["hello"]["source"], "user")
+        self.assertEqual(got["hello"]["description"], "say hi")
+        self.assertEqual(got["pc"]["source"], "project")
+        self.assertIn("r:new", got)
+        self.assertNotIn("r:old", got)
+        self.assertIn("s:sx", got)
+        self.assertNotIn("p:beta", got)  # turned off in settings.local.json
+        self.assertIn("alpha", got)
+
 
 class FrontmatterTest(unittest.TestCase):
     def fm(self, text, encoding="utf-8"):
