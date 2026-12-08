@@ -29,4 +29,4 @@ Depending on your Claude Code version, the command may show namespaced as `/we-h
 
 ## Privacy
 
-Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow `git clone` of the link you give, and nothing from it is run. Results are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details", and swaps any project name in the visible text for "a project". The hidden details are still inside `page.html`, so share a screenshot of the page, not the file.
+Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow download of the link you give (`git clone`, or `git fetch` for a link to a commit), and nothing from it is run. Results are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details", and swaps any project name in the visible text for "a project". The hidden details are still inside `page.html`, so share a screenshot of the page, not the file.
