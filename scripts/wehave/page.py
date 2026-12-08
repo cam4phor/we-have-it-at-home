@@ -12,11 +12,12 @@ font:18px/1.5 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,-ap
 main{max-width:640px;margin:0 auto;padding:28px 18px 56px}
 h1,h2,.num,.verdict{font-family:DISPLAY}
 h1{font-weight:900;font-size:clamp(46px,14vw,88px);line-height:1;margin:8px 0 10px;text-transform:uppercase;letter-spacing:.01em}
-h1 span{border-bottom:6px solid #D97757;padding-bottom:2px}
+.mark{width:96px;height:6px;background:#D97757;border-radius:2px;margin:0 0 6px}
+h1,h2,.verdict,li,code,p{overflow-wrap:anywhere}
 h2{font-weight:800;font-size:26px;text-transform:uppercase;margin:0 0 10px;letter-spacing:.02em}
 .under{font-size:20px;color:#6E665B;margin:14px 0 0}
 .card{background:#FBF8F2;border-radius:14px;padding:18px;margin:16px 0;box-shadow:0 1px 3px rgba(33,31,28,.08),0 6px 18px rgba(33,31,28,.05)}
-.verdict{font-weight:900;font-size:40px;line-height:1.05;text-transform:uppercase;margin:0 0 8px}
+.verdict{font-weight:900;font-size:clamp(28px,8.5vw,40px);line-height:1.05;text-transform:uppercase;margin:0 0 8px}
 .soft{color:#6E665B}
 ul{margin:8px 0;padding-left:22px}li{margin:4px 0}
 code{font-family:"Atkinson Hyperlegible Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
@@ -29,12 +30,12 @@ button{font:inherit;font-weight:700;background:#FBF8F2;color:#211F1C;border:2px 
 .note{border-left:4px solid #D3CABB;padding-left:12px}
 [data-private]{display:none}
 body.show [data-private]{display:revert}
-body.show span[data-private]{display:inline}
+
 a{color:inherit}
 @media(min-width:700px){main{padding-top:56px}.stats{grid-template-columns:repeat(4,1fr)}}
 """.replace("DISPLAY", DISPLAY)
 
-JS = ("document.getElementById('reveal').onclick=function(){"
+JS = ("var b=document.getElementById('reveal');if(b)b.onclick=function(){"
       "var s=document.body.classList.toggle('show');"
       "this.textContent=s?'Hide details':'Show details'}")
 
@@ -79,17 +80,18 @@ def render(report, out):
 
     if at_home:
         installed = ", ".join(a.get("name", "") for a in at_home)
-        parts.append(f'<h1><span>We have {e(name)} at home.</span></h1>'
+        parts.append(f'<h1>We have {e(name)} at home.</h1><div class="mark"></div>'
                      f'<p class="under">The {e(name)} at home: {e(installed)}</p>')
     else:
-        parts.append(f'<h1><span>{e(word)}</span></h1>')
+        parts.append(f'<h1>{e(word)}</h1><div class="mark"></div>')
     if c.get("link"):
         parts.append(f'<p class="soft"><a href="{e(c["link"])}">{e(name)}</a></p>')
 
     when = ""
     if v.get("kind") == "try" and v.get("check_on"):
         when = f'<p class="soft">Check on {e(v["check_on"])}.</p>'
-    parts.append(f'<section class="card"><p class="verdict">{e(word)}</p>'
+    head = f'<p class="verdict">{e(word)}</p>' if at_home else ""
+    parts.append(f'<section class="card">{head}'
                  f'<ul>{_lis(v.get("reasons") or [])}</ul>{when}</section>')
 
     if at_home:
@@ -114,14 +116,16 @@ def render(report, out):
     if h.get("matched_moments"):
         hist.append(f'<p>{e(h["matched_moments"])} moments in your history match what this does.</p>')
     if h.get("projects"):
-        hist.append('<p class="soft">Projects: ' + ", ".join(
-            f'<span data-private>{e(p)}</span>' for p in h["projects"]) + "</p>")
+        hist.append('<p class="soft" data-private>Projects: '
+                    + ", ".join(e(p) for p in h["projects"]) + "</p>")
     if h.get("snippets"):
         hist.append(f'<p class="soft" data-private>Moments that matched</p><ul>{_lis(h["snippets"], True)}</ul>')
     if h.get("first_prompts"):
         hist.append(f'<p class="soft" data-private>How your sessions start</p>'
                     f'<ul>{_lis(h["first_prompts"], True)}</ul>')
-    hist.append('<button id="reveal" type="button">Show details</button></section>')
+    if h.get("projects") or h.get("snippets") or h.get("first_prompts"):
+        hist.append('<button id="reveal" type="button">Show details</button>')
+    hist.append("</section>")
     parts.append("".join(hist))
 
     plain = [_stat(adds.get(k, 0), lab) for k, lab in (

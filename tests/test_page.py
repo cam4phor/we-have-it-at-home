@@ -73,6 +73,38 @@ class PageTests(unittest.TestCase):
         r["history"]["enough_history"] = False
         self.assertIn("Not enough history yet; this verdict leans on your answers.", build(r))
 
+    def test_single_terracotta_mark(self):
+        for at_home in (True, False):
+            r = load()
+            if not at_home:
+                r["at_home"] = []
+            html = build(r)
+            self.assertEqual(html.count("#D97757"), 1)
+            self.assertEqual(html.count('class="mark"'), 1)
+            self.assertNotRegex(html, r"h1\s*span")
+
+    def test_projects_label_private(self):
+        body = build(load()).split("<body", 1)[1]
+        i = body.index("Projects:")
+        self.assertIn("data-private", body[body.rfind("<", 0, i):i])
+
+    def test_verdict_word_once_without_at_home(self):
+        r = load()
+        r["at_home"] = []
+        r["verdict"]["kind"] = "skip"
+        body = build(r).split("<body", 1)[1]
+        self.assertEqual(body.count("Skip"), 1)
+
+    def test_no_button_without_private_content(self):
+        r = load()
+        r["history"].update(projects=[], snippets=[], first_prompts=[])
+        html = build(r)
+        self.assertNotIn('id="reveal"', html)
+        self.assertIn('id="reveal"', build(load()))
+
+    def test_long_names_wrap(self):
+        self.assertIn("overflow-wrap:anywhere", build(load()))
+
 
 if __name__ == "__main__":
     unittest.main()
