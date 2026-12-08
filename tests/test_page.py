@@ -105,6 +105,81 @@ class PageTests(unittest.TestCase):
     def test_long_names_wrap(self):
         self.assertIn("overflow-wrap:anywhere", build(load()))
 
+    def visible(self, html):
+        """Body text outside data-private elements and outside tags."""
+        body = html.split("<body", 1)[1]
+        body = re.sub(r"<(\w+)[^>]*data-private[^>]*>.*?</\1>", "", body, flags=re.S)
+        return re.sub(r"<[^>]+>", " ", body)
+
+    def test_project_names_never_visible(self):
+        r = load()
+        r["history"]["projects"] = ["acme-client", "zed", "spec-kit"]
+        r["verdict"]["reasons"] = ["Most acme-client sessions start with a plan.", "zed: no specs."]
+        r["at_home"][0]["why_same"] = "Used in acme-client for planning."
+        r["candidate"]["what_it_does"] = "Plans work like acme-client does."
+        r["candidate"]["scripts"][0]["does"] = "Writes into zed."
+        r["answers"]["fixes"] = "acme-client features start unclear."
+        r["limits"] = ["Seen mostly in zed."]
+        html = build(r)
+        vis = self.visible(html)
+        self.assertNotIn("acme-client", vis)
+        self.assertNotRegex(vis, r"\bzed\b")
+        self.assertIn("Most a project sessions start with a plan.", vis)
+        self.assertIn("a project: no specs.", vis)
+        self.assertIn("Seen mostly in a project.", vis)
+        self.assertIn("We have spec-kit at home.", html)  # the candidate's own name is public
+        self.assertIn("acme-client", html.split("<body", 1)[1])  # still in the hidden list
+
+    def test_project_name_inside_a_word_is_kept(self):
+        r = load()
+        r["history"]["projects"] = ["pla"]
+        r["verdict"]["reasons"] = ["A plain plan."]
+        self.assertIn("A plain plan.", build(r))
+
+    def test_limits_always_three_then_extras(self):
+        r = load()
+        r["limits"] = ["Correlation, not proof.", "Logs usually cover about 30 days.",
+                       "Effects without a skill call are not seen.", "Keyword counts are rough.",
+                       "Keyword counts are rough."]
+        html = build(r)
+        lim = html.split("<h2>Limits</h2>", 1)[1]
+        self.assertEqual(lim.count("Correlation, not proof."), 1)
+        self.assertEqual(lim.count("Effects without a skill call are not seen."), 1)
+        self.assertIn("Claude Code keeps logs 30 days by default; yours go back 33 days.", lim)
+        self.assertNotIn("Logs usually cover about 30 days.", lim)
+        self.assertEqual(lim.count("Keyword counts are rough."), 1)
+        self.assertLess(lim.index("Effects without"), lim.index("Keyword counts"))
+        r["limits"] = []
+        r["history"]["days"] = 1
+        r["history"]["enough_history"] = False
+        lim = build(r).split("<h2>Limits</h2>", 1)[1]
+        self.assertIn("Correlation, not proof.", lim)
+        self.assertIn("yours go back 1 day.", lim)
+        self.assertIn("Effects without a skill call are not seen.", lim)
+        self.assertIn("Not enough history yet; this verdict leans on your answers.", lim)
+        del r["limits"]
+        self.assertIn("Correlation, not proof.", build(r))
+
+    def test_matched_line(self):
+        html = build(load())
+        self.assertIn("6 prompts in 4 sessions match: spec, plan", html)
+        r = load()
+        r["history"].update(matched_moments=1, matched_sessions=1, keywords=["plan"])
+        self.assertIn("1 prompt in 1 session matches: plan", build(r))
+
+    def test_plurals(self):
+        r = load()
+        r["history"]["skills_fired"] = [{"name": "a", "count": 1, "sessions": 1, "last": ""},
+                                        {"name": "b", "count": 2, "sessions": 2, "last": ""}]
+        r["history"].update(sessions=1, days=1)
+        html = build(r)
+        self.assertIn("1 time in 1 session<", html)
+        self.assertIn("2 times in 2 sessions<", html)
+        self.assertNotIn("1 times", html)
+        self.assertNotIn("1 sessions", html)
+        self.assertIn('<span class="num">1</span><span class="lab">session</span>', html)
+        self.assertIn('<span class="num">1</span><span class="lab">day of history</span>', html)
+
 
 if __name__ == "__main__":
     unittest.main()

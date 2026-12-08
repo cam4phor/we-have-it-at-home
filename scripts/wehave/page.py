@@ -1,4 +1,6 @@
 """Render the result page: one self-contained HTML file, no external requests."""
+import copy
+import re
 from html import escape
 from pathlib import Path
 
@@ -53,6 +55,79 @@ def _stat(n, label):
     return f'<div class="stat"><span class="num">{e(n)}</span><span class="lab">{e(label)}</span></div>'
 
 
+def _n(count, word, plural=None):
+    """'1 session', '3 sessions'."""
+    try:
+        one = int(count) == 1
+    except (TypeError, ValueError):
+        one = False
+    return f"{count} {word if one else (plural or word + 's')}"
+
+
+def _word(count, word, plural=None):
+    return _n(count, word, plural).split(" ", 1)[1]
+
+
+FIXED_LIMITS = ("Correlation, not proof.",
+                "Claude Code keeps logs 30 days by default; yours go back {days}.",
+                "Effects without a skill call are not seen.")
+# Older reports carried these; the page now always states the fixed three itself.
+_OLD_LIMITS = ("Logs usually cover about 30 days.",)
+
+
+def _norm(text):
+    return " ".join(str(text).lower().split()).rstrip(".")
+
+
+def _limits(report, days):
+    fixed = [FIXED_LIMITS[0], FIXED_LIMITS[1].format(days=_n(days, "day")), FIXED_LIMITS[2]]
+    seen = {_norm(x) for x in fixed + list(_OLD_LIMITS)}
+    extra = []
+    for x in report.get("limits") or []:
+        if isinstance(x, str) and x.strip() and _norm(x) not in seen:
+            seen.add(_norm(x))
+            extra.append(x)
+    return fixed + extra
+
+
+def _hide_projects(report):
+    """Copy of the report with project names replaced by "a project" in every visible free-text field.
+
+    Matches whole names only (not inside a longer word), case-sensitive. The candidate's own
+    name is public (it is the link), so it is never replaced.
+    """
+    r = copy.deepcopy(report)
+    cand = str((r.get("candidate") or {}).get("name", ""))
+    names = [p for p in ((r.get("history") or {}).get("projects") or [])
+             if isinstance(p, str) and p.strip() and p != cand]
+    if not names:
+        return r
+    pat = re.compile(r"(?<![A-Za-z0-9_-])(?:"
+                     + "|".join(re.escape(p) for p in sorted(names, key=len, reverse=True))
+                     + r")(?![A-Za-z0-9_-])")
+
+    def fix(v):
+        return pat.sub("a project", v) if isinstance(v, str) else v
+
+    c = r.get("candidate")
+    if isinstance(c, dict):
+        c["what_it_does"] = fix(c.get("what_it_does"))
+        for sc in c.get("scripts") or []:
+            if isinstance(sc, dict):
+                sc["does"] = fix(sc.get("does"))
+    v = r.get("verdict")
+    if isinstance(v, dict) and isinstance(v.get("reasons"), list):
+        v["reasons"] = [fix(x) for x in v["reasons"]]
+    for a in r.get("at_home") or []:
+        if isinstance(a, dict):
+            a["why_same"] = fix(a.get("why_same"))
+    if isinstance(r.get("answers"), dict):
+        r["answers"] = {k: fix(x) for k, x in r["answers"].items()}
+    if isinstance(r.get("limits"), list):
+        r["limits"] = [fix(x) for x in r["limits"]]
+    return r
+
+
 def _verdict_word(v):
     kind = v.get("kind", "")
     if kind == "install":
@@ -68,6 +143,7 @@ def _verdict_word(v):
 
 def render(report, out):
     out = Path(out)
+    report = _hide_projects(report)
     c = report.get("candidate") or {}
     v = report.get("verdict") or {}
     at_home = report.get("at_home") or []
@@ -103,18 +179,25 @@ def render(report, out):
     fired = h.get("skills_fired") or []
     corr = h.get("corrections") or {}
     stats = "".join([
-        _stat(h.get("sessions", 0), "sessions"),
-        _stat(h.get("days", 0), "days of history"),
+        _stat(h.get("sessions", 0), _word(h.get("sessions", 0), "session")),
+        _stat(h.get("days", 0), _word(h.get("days", 0), "day of history", "days of history")),
         _stat(len(fired), "skills used"),
         _stat(corr.get("total", 0), "corrections"),
     ])
     hist = [f'<section class="card"><h2>How you work</h2><div class="stats">{stats}</div>']
     if fired:
         hist.append("<ul>" + "".join(
-            f'<li><code>{e(s.get("name"))}</code> {e(s.get("count"))} times in '
-            f'{e(s.get("sessions"))} sessions</li>' for s in fired[:5]) + "</ul>")
+            f'<li><code>{e(s.get("name"))}</code> {e(_n(s.get("count"), "time"))} in '
+            f'{e(_n(s.get("sessions"), "session"))}</li>' for s in fired[:5]) + "</ul>")
     if h.get("matched_moments"):
-        hist.append(f'<p>{e(h["matched_moments"])} moments in your history match what this does.</p>')
+        n = h["matched_moments"]
+        line = _n(n, "prompt")
+        if h.get("matched_sessions"):
+            line += " in " + _n(h["matched_sessions"], "session")
+        line += " matches" if str(n) == "1" else " match"
+        kws = [k for k in h.get("keywords") or [] if isinstance(k, str)]
+        line += (": " + ", ".join(kws)) if kws else " what this does."
+        hist.append(f"<p>{e(line)}</p>")
     if h.get("projects"):
         hist.append('<p class="soft" data-private>Projects: '
                     + ", ".join(e(p) for p in h["projects"]) + "</p>")
@@ -146,7 +229,7 @@ def render(report, out):
     if not h.get("enough_history"):
         note = '<p class="note">Not enough history yet; this verdict leans on your answers.</p>'
     parts.append(f'<section class="card limits"><h2>Limits</h2>{note}'
-                 f'<ul>{_lis(report.get("limits") or [])}</ul></section>')
+                 f'<ul>{_lis(_limits(report, h.get("days", 0)))}</ul></section>')
 
     doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width,initial-scale=1">'

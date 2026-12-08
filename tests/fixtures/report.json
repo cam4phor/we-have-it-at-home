@@ -14,7 +14,7 @@
     "never_fired": ["superpowers:finishing-a-development-branch"],
     "tool_mix": [["Bash", 812], ["Read", 640], ["Edit", 311]],
     "corrections": {"total": 23, "near_skill": {"superpowers:writing-plans": 4}},
-    "matched_moments": 6,
+    "keywords": ["spec", "plan"], "matched_moments": 6, "matched_sessions": 4,
     "snippets": ["plan the feature before we write any code", "no, I said the spec first"],
     "first_prompts": ["make a reel about claude code skills", "plan the page for the reel studio"],
     "enough_history": true},
