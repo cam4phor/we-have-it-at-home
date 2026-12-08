@@ -275,5 +275,21 @@ class HistoryTest(unittest.TestCase):
         self.write("s2.jsonl", [user("hi", ts="2026-12-09T10:00:00.000Z")])
         self.assertEqual(self.run_summary()["days"], 3)
 
+    def test_pasted_content_prompt_counts(self):
+        self.write("s1.jsonl", [
+            user("\n\n<pasted_content id=1>long paste</pasted_content> plan this"),
+            user("<pasted_content>x</pasted_content> also a plan"),
+            user("  <command-name>/clear</command-name>"),
+            user("\n<local-command-stdout>plan</local-command-stdout>"),
+            user("\t<system-reminder>plan</system-reminder>"),
+            user(" <bash-input>plan</bash-input>"),
+            user("\n<task-notification>plan</task-notification>"),
+            user(" <user-prompt-submit-hook>plan</user-prompt-submit-hook>"),
+            user("<div>plan markup</div>"),
+        ])
+        s = self.run_summary(kw=["plan"])
+        self.assertEqual(s["matched_moments"], 3)
+        self.assertEqual(len(s["first_prompts"]), 3)
+
 if __name__ == "__main__":
     unittest.main()

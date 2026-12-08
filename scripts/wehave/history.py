@@ -18,7 +18,10 @@ _CORRECTION = re.compile(
     r"why did you|don't|dont)\b")
 _INTERRUPT = "[Request interrupted by user"
 _COMMAND_NAME = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
-_SKIP_PREFIXES = ("<", "This session is being continued", "Caveat:")
+# Text Claude Code wraps around or puts in place of a prompt. Pasted content (<pasted_content ...>)
+# and other markup a user types are real prompts.
+_SKIP_PREFIXES = ("<command-", "<local-command-", "<system-reminder", "<bash-", "<task-notification",
+                  "<user-prompt-submit-hook", "This session is being continued", "Caveat:")
 _WINDOW = 1500  # raw text kept each side of a keyword before scrubbing
 _MAX_LINE = 8 * 1024 * 1024
 _PER_SESSION_FIRST = 3
