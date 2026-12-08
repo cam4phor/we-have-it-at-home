@@ -166,5 +166,39 @@ class CliTest(unittest.TestCase):
             "https://github.com/anthropics/skills/blob/main/skills/pdf/SKILL.md", skill), "pdf")
 
 
+    def test_fetch_keeps_folder_it_did_not_make(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        from unittest import mock
+        import wehave_cli
+
+        def fake_fetch(resolved, dest):
+            (dest / "commands").mkdir(parents=True)
+            return dest
+        out = Path(self.tmp.name) / "run"
+        mine = out / "candidate" / "notes.txt"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("keep me")
+        args = SimpleNamespace(link="https://github.com/github/spec-kit", out=str(out))
+        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch) as f, \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaises(wehave_cli.CliError):
+                wehave_cli.cmd_fetch(args)
+            self.assertFalse(f.called)
+        self.assertEqual(mine.read_text(), "keep me")
+        # a folder this tool cloned carries the marker and is replaced
+        mine.unlink()
+        (out / "candidate").rmdir()
+        buf = io.StringIO()
+        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch), \
+                redirect_stdout(buf):
+            wehave_cli.cmd_fetch(args)
+            self.assertTrue((out / "candidate" / ".wehave-clone").is_file())
+            (out / "candidate" / "old.txt").write_text("stale")
+            wehave_cli.cmd_fetch(args)
+        self.assertFalse((out / "candidate" / "old.txt").exists())
+        self.assertTrue((out / "candidate" / ".wehave-clone").is_file())
+
 if __name__ == "__main__":
     unittest.main()

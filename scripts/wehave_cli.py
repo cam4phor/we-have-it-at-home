@@ -38,6 +38,9 @@ def _default_run_dir():
     return _home() / "we-have-it-at-home" / datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
+_MARK = ".wehave-clone"  # written into every folder this tool clones; only those are ever deleted
+
+
 def cmd_fetch(a):
     try:
         resolved = candidate.resolve_link(a.link)
@@ -45,20 +48,26 @@ def cmd_fetch(a):
         dest = out / "candidate"
         root = None
         out.mkdir(parents=True, exist_ok=True)
+        github = resolved["kind"] == "github"
+        if github and (dest.exists() or dest.is_symlink()):
+            if dest.is_symlink() or not (dest / _MARK).is_file():
+                raise CliError(f"{dest} already exists and this tool didn't make it; "
+                               "pick another --out folder.")
+            shutil.rmtree(dest)
         try:
-            if resolved["kind"] == "github":
-                if dest.is_symlink():
-                    dest.unlink()
-                elif dest.exists():
-                    shutil.rmtree(dest)
             root = candidate.fetch(resolved, dest)
         except ValueError:
-            if resolved["kind"] == "github" and dest.exists() and not dest.is_symlink():
-                shutil.rmtree(dest, ignore_errors=True)
+            if github and dest.exists() and not dest.is_symlink():
+                shutil.rmtree(dest, ignore_errors=True)  # only ever our own half-made clone
             raise
+        if github:
+            (dest / _MARK).write_text("Cloned by we-have-it-at-home; safe to delete.\n")
         inv = candidate.inventory(root)
-        # The subfolder's or repo's name, not the "candidate" clone folder.
-        inv["name"] = resolved["subpath"].rstrip("/").rsplit("/", 1)[-1] or resolved["name"]
+        # The linked subfolder's or repo's name, not the "candidate" clone folder.
+        if github and Path(root).resolve() != dest.resolve():
+            inv["name"] = Path(root).resolve().name
+        else:
+            inv["name"] = resolved["name"]
         emit({"root": str(root), "run_dir": str(out), "inventory": inv})
     except ValueError as e:
         raise CliError(str(e))
