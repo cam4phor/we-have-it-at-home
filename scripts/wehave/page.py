@@ -64,6 +64,13 @@ def _n(count, word, plural=None):
     return f"{count} {word if one else (plural or word + 's')}"
 
 
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _word(count, word, plural=None):
     return _n(count, word, plural).split(" ", 1)[1]
 
@@ -186,9 +193,11 @@ def render(report, out):
     ])
     hist = [f'<section class="card"><h2>How you work</h2><div class="stats">{stats}</div>']
     if fired:
+        top = sorted((f for f in fired if isinstance(f, dict)),
+                     key=lambda f: (-_int(f.get("sessions")), -_int(f.get("count")), str(f.get("name"))))
         hist.append("<ul>" + "".join(
             f'<li><code>{e(s.get("name"))}</code> {e(_n(s.get("count"), "time"))} in '
-            f'{e(_n(s.get("sessions"), "session"))}</li>' for s in fired[:5]) + "</ul>")
+            f'{e(_n(s.get("sessions"), "session"))}</li>' for s in top[:5]) + "</ul>")
     if h.get("matched_moments"):
         n = h["matched_moments"]
         line = _n(n, "prompt")

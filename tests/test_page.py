@@ -105,6 +105,23 @@ class PageTests(unittest.TestCase):
     def test_long_names_wrap(self):
         self.assertIn("overflow-wrap:anywhere", build(load()))
 
+    def test_narrow_screen_rules(self):
+        # 390px phones: long words wrap and the big type scales down with the width.
+        css = page.CSS.replace(" ", "")
+        self.assertRegex(css, r"\.verdict,[^{]*\{overflow-wrap:anywhere\}|h1,h2,\.verdict[^{]*\{overflow-wrap:anywhere")
+        self.assertRegex(css, r"\.verdict\{[^}]*font-size:clamp\(")
+        self.assertRegex(css, r"h1\{[^}]*font-size:clamp\(")
+
+    def test_how_you_work_sorted_by_sessions_then_count(self):
+        r = load()
+        r["history"]["skills_fired"] = [
+            {"name": "busy-once", "count": 30, "sessions": 1, "last": "", "slash": 0},
+            {"name": "steady", "count": 4, "sessions": 4, "last": "", "slash": 0},
+            {"name": "steady-more", "count": 9, "sessions": 4, "last": "", "slash": 0}]
+        body = build(r).split("<body", 1)[1]
+        order = [body.index(n + "</code>") for n in ("steady-more", "steady", "busy-once")]
+        self.assertEqual(order, sorted(order))
+
     def visible(self, html):
         """Body text outside data-private elements and outside tags."""
         body = html.split("<body", 1)[1]
