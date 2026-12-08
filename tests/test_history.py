@@ -180,6 +180,47 @@ class HistoryTest(unittest.TestCase):
         s = self.run_summary()
         self.assertTrue(s["enough_history"])
 
+    def test_slash_invoked_skill_counts(self):
+        slash = ("<command-message>brainstorming</command-message>\n"
+                 "<command-name>/superpowers:brainstorming</command-name>\n"
+                 "<command-args>a feature</command-args>")
+        self.write("s1.jsonl", [
+            user(slash, ts="2026-12-02T10:00:00.000Z"),
+            user("no, that's wrong"),
+            user("<command-name>/clear</command-name>"),
+        ])
+        self.write("s2.jsonl", [user("<command-name>/alpha</command-name>"),
+                                user("<command-name>/writing-plans</command-name>")])
+        s = self.run_summary(installed=["superpowers:brainstorming", "superpowers:writing-plans",
+                                        "alpha", "gamma"])
+        fired = {f["name"]: f for f in s["skills_fired"]}
+        self.assertEqual(set(fired), {"superpowers:brainstorming", "superpowers:writing-plans", "alpha"})
+        b = fired["superpowers:brainstorming"]
+        self.assertEqual((b["count"], b["sessions"], b["slash"], b["last"]), (1, 1, 1, "2026-12-02"))
+        self.assertEqual(s["corrections"]["near_skill"], {"superpowers:brainstorming": 1})
+        self.assertEqual(s["never_fired"], ["gamma"])
+        self.assertEqual(s["first_prompts"], ["no, that's wrong"])
+
+    def test_skill_tool_calls_have_zero_slash(self):
+        self.write("s1.jsonl", [skill_call("alpha", "t1")])
+        self.assertEqual(self.run_summary()["skills_fired"][0]["slash"], 0)
+
+    def test_keywords_match_at_word_start_and_sessions(self):
+        self.write("s1.jsonl", [user("Planning the release"), user("write the plan"),
+                                user("unplanned and replan")])
+        self.write("s2.jsonl", [user("nothing here"), user("explanation only")])
+        self.write("s3.jsonl", [user("a SPEC first")])
+        s = self.run_summary(kw=["plan", "Spec "])
+        self.assertEqual(s["keywords"], ["plan", "spec"])
+        self.assertEqual(s["matched_moments"], 3)
+        self.assertEqual(s["matched_sessions"], 2)
+        self.assertEqual(len(s["snippets"]), 3)
+
+    def test_no_keywords_no_matches(self):
+        self.write("s1.jsonl", [user("plan")])
+        s = self.run_summary()
+        self.assertEqual((s["keywords"], s["matched_moments"], s["matched_sessions"]), ([], 0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

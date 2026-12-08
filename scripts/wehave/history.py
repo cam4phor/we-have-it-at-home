@@ -16,6 +16,7 @@ _CORRECTION = re.compile(
     r"^(?:no|nope|wrong|that's wrong|thats wrong|redo|undo|revert|stop|not what|"
     r"why did you|don't|dont)\b")
 _INTERRUPT = "[Request interrupted by user"
+_COMMAND_NAME = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
 _SKIP_PREFIXES = ("<", "This session is being continued", "Caveat:")
 _WINDOW = 300
 _PER_SESSION_FIRST = 3
@@ -106,22 +107,48 @@ def _is_correction(text):
     return bool(_CORRECTION.match(text.strip().lower()))
 
 
-def _keyword_snippet(text, keywords):
-    low = text.lower()
-    hits = [(low.find(k), k) for k in keywords]
-    hits = [h for h in hits if h[0] >= 0]
-    if not hits:
+def _keyword_re(keywords):
+    """Keywords matched at the start of a word, any case ("plan" matches "Planning", not "unplanned")."""
+    if not keywords:
         return None
-    i, kw = min(hits)
+    alts = "|".join(re.escape(k) for k in sorted(keywords, key=len, reverse=True))
+    return re.compile(r"(?<!\w)(?:" + alts + ")", re.I)
+
+
+def _keyword_snippet(text, kw_re):
+    m = kw_re.search(text)
+    if not m:
+        return None
+    i = m.start()
     window = scrub(text[max(0, i - _WINDOW):i + _WINDOW])
     # Scrubbing shortens text, so locate the keyword again in the scrubbed window.
-    j = window.lower().find(kw)
-    return snippet(window, around=max(j, 0))
+    m2 = kw_re.search(window)
+    return snippet(window, around=m2.start() if m2 else 0)
+
+
+def _slash_names(installed_names):
+    """Map what a user can type after / to the installed name: full name, or the part after ':'."""
+    out = {}
+    for n in installed_names:
+        out.setdefault(n.rsplit(":", 1)[-1], n)
+    for n in installed_names:
+        out[n] = n
+    return out
+
+
+def _slash_skill(text, slash_names):
+    if not text.lstrip().startswith("<"):
+        return None
+    m = _COMMAND_NAME.search(text)
+    return slash_names.get(m.group(1)) if m else None
 
 
 def summarize(projects_dir, keywords, installed_names, now):
     projects_dir = Path(projects_dir)
-    keywords = [k.lower() for k in keywords if k]
+    keywords = list(dict.fromkeys(k.strip().lower() for k in keywords if k and k.strip()))
+    kw_re = _keyword_re(keywords)
+    slash_names = _slash_names([n for n in installed_names if isinstance(n, str) and n])
+    matched_sess = set()
     sessions = 0
     stamps = []
     projects = set()
@@ -152,13 +179,16 @@ def summarize(projects_dir, keywords, installed_names, now):
         last_skill, remaining = None, 0
         firsts = []
         for kind, value, ts in facts["events"]:
-            if kind == "skill":
-                d = fired.setdefault(value, {"count": 0, "sess": set(), "last": ""})
+            slash = None if kind == "skill" else _slash_skill(value, slash_names)
+            if kind == "skill" or slash:
+                name = slash or value
+                d = fired.setdefault(name, {"count": 0, "sess": set(), "last": "", "slash": 0})
                 d["count"] += 1
+                d["slash"] += 1 if slash else 0
                 d["sess"].add(str(path))
                 if isinstance(ts, str) and ts[:10] > d["last"]:
                     d["last"] = ts[:10]
-                last_skill, remaining = value, 3
+                last_skill, remaining = name, 3
                 continue
             text = value
             if text.startswith(_SKIP_PREFIXES):
@@ -174,10 +204,11 @@ def summarize(projects_dir, keywords, installed_names, now):
                 continue
             if len(firsts) < _PER_SESSION_FIRST:
                 firsts.append(snippet(text))
-            if keywords:
-                sn = _keyword_snippet(text, keywords)
+            if kw_re:
+                sn = _keyword_snippet(text, kw_re)
                 if sn is not None:
                     matched.append((ts or "", sn))
+                    matched_sess.add(str(path))
         if firsts:
             session_prompts.append((min(facts["stamps"], default=""), firsts))
 
@@ -192,7 +223,8 @@ def summarize(projects_dir, keywords, installed_names, now):
             days = 0
 
     skills_fired = sorted(
-        ({"name": n, "count": d["count"], "sessions": len(d["sess"]), "last": d["last"]}
+        ({"name": n, "count": d["count"], "sessions": len(d["sess"]), "last": d["last"],
+          "slash": d["slash"]}
          for n, d in fired.items()),
         key=lambda x: (-x["count"], x["name"]))
     keys = set()
@@ -217,7 +249,9 @@ def summarize(projects_dir, keywords, installed_names, now):
         "tool_mix": [[n, c] for n, c in
                      sorted(tool_counts.items(), key=lambda x: (-x[1], x[0]))[:10]],
         "corrections": {"total": corr_total, "near_skill": near},
+        "keywords": keywords,
         "matched_moments": len(matched),
+        "matched_sessions": len(matched_sess),
         "snippets": [s for _, s in matched[:40]],
         "first_prompts": first_prompts,
         "enough_history": sessions >= 10 and days >= 7,
