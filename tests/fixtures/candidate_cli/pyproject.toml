@@ -1,0 +1,6 @@
+[project]
+name = "specify-cli"
+version = "0.1.0"
+
+[project.scripts]
+specify = "specify_cli:main"
