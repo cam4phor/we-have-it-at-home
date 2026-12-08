@@ -53,7 +53,7 @@ CLI installed > "<run_dir>/installed.json"
 CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json"
 ```
 
-Read `installed.json` for the list of installed skills. `history` can take up to a minute and a half on big logs. It returns: `sessions`, `first`, `last`, `days`, `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `matched_moments`, `snippets`, `first_prompts`, `enough_history`.
+If `installed` exits 2, read the error from `installed.json` and stop. Read `installed.json` for the list of installed skills. `history` can take up to a minute and a half on big logs. It returns: `sessions`, `first`, `last`, `days`, `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `matched_moments`, `snippets`, `first_prompts`, `enough_history`.
 
 What to look for:
 - `matched_moments` and `snippets`: does the problem the candidate solves come up in this user's work, and how often?
