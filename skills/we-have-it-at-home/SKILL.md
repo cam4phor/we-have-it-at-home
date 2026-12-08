@@ -10,13 +10,22 @@ Decide whether the user needs a skill, plugin or skills repo, from their own Cla
 
 The link is `$ARGUMENTS`. If it is empty, ask for a GitHub link and stop.
 
-Run the tool like this (call it `CLI` below):
+## Find the CLI once
+
+Resolve the absolute path to `wehave_cli.py` before anything else. Take the first of these that exists (check with `ls`). Skip any path that still shows a literal `${`, because that means it was not filled in.
+
+1. `${CLAUDE_PLUGIN_ROOT}/scripts/wehave_cli.py`
+2. `${CLAUDE_SKILL_DIR}/../../scripts/wehave_cli.py`
+3. Two levels up from this SKILL.md's folder (it lives in `skills/we-have-it-at-home/`), then `scripts/wehave_cli.py`. Claude Code usually shows this folder as "Base directory for this skill" above this text.
+4. Last resort: `find ~/.claude/plugins -path '*we-have-it-at-home*/scripts/wehave_cli.py' 2>/dev/null | head -1`
+
+If none exists, tell the user the plugin's scripts folder is missing and stop. Otherwise call the absolute path `CLI` and use it in every command below:
 
 ```
-python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/wehave_cli.py" <subcommand> ...
+python3 -I "<absolute path>/wehave_cli.py" <subcommand> ...
 ```
 
-If `${CLAUDE_PLUGIN_ROOT}` is empty, use `${CLAUDE_SKILL_DIR}/../../scripts/wehave_cli.py`. Every subcommand prints JSON. `{"error": "..."}` with exit 2 means stop and tell the user the error in one line.
+Every subcommand prints JSON. `{"error": "..."}` with exit 2 means stop and tell the user the error in one line. If a command prints a traceback on stderr, don't paste it into chat. Say in one plain line that the step failed.
 
 ## Rules
 
@@ -41,6 +50,13 @@ You get `root`, `run_dir` and `inventory` (`skills`, `commands`, `hooks`, `mcp_s
 Read every path in `files_to_read` with the Read tool, as text. Then write down:
 - `what_it_does`: two plain sentences on the job it does for the user.
 - For each script and hook: what it would do, in plain words ("makes a feature branch", "downloads templates from GitHub", "writes into .claude/commands"). Say if it touches the network, git or files outside its folder.
+- What the user would really get. The inventory counts everything it finds. Drop what a user would not get:
+  - the repo's own maintainer skills (for example under `.github/`);
+  - duplicate commands in presets, variants or examples;
+  - scripts that are copies for other shells;
+  - README lines counted as install steps that are only links or table rows.
+
+  Keep the corrected counts for step 7.
 
 A repo with no SKILL.md (a CLI that installs commands, like spec-kit) is still a candidate: judge its commands, scripts and install steps.
 
@@ -50,10 +66,10 @@ Pick 5 to 10 keywords for the job the candidate does. Single plain words, lower 
 
 ```
 CLI installed > "<run_dir>/installed.json"
-CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json"
+CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json" > "<run_dir>/history.json"
 ```
 
-If `installed` exits 2, read the error from `installed.json` and stop. Read `installed.json` for the list of installed skills. `history` can take up to a minute and a half on big logs. It returns: `sessions`, `first`, `last`, `days`, `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `matched_moments`, `snippets`, `first_prompts`, `enough_history`.
+If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days`, `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `matched_moments`, `snippets`, `first_prompts`, `enough_history`.
 
 What to look for:
 - `matched_moments` and `snippets`: does the problem the candidate solves come up in this user's work, and how often?
@@ -65,7 +81,7 @@ If `enough_history` is false, the history is too thin to judge. Say so to the us
 
 ## 4. Find what they already have
 
-Compare `what_it_does` with each installed skill's `description`. List the ones that do the same job as `at_home`: `{"name", "source", "why_same"}`, with `why_same` one line on the overlap. Group skills from one plugin under the plugin when several match (for example `superpowers`: brainstorming, writing-plans and executing-plans). Only list real overlaps. An empty list is fine.
+Compare `what_it_does` with each installed skill's `description`. Note the ones that do the same job: `{"name", "source", "why_same"}`, with `why_same` one line on the overlap. Group skills from one plugin under the plugin when several match (for example `superpowers`: brainstorming, writing-plans and executing-plans). Only real overlaps count. Step 6 decides whether they go into `at_home`.
 
 ## 5. Ask three questions
 
@@ -83,15 +99,21 @@ Pick the one verdict that fits best:
 - `install`: the problem shows up in their history, nothing installed covers it, and the cost fits their answer.
 - `skip`: an installed skill already covers it, or the problem rarely shows up in their history.
 - `swap`: it does the job better than an installed skill they use for it; set `swap_remove` to the exact installed name to remove.
-- `try`: the problem shows up and nothing covers it, but it is unclear it will help. Set `try_days` (default 14) and `check_on` (today plus `try_days`, `YYYY-MM-DD`). Add a reason that says what to check on that date: their own answer to question 3, and running `/skill-doctor` to see if it fired.
+- `try`: the problem shows up and nothing covers it, but it is unclear it will help. Set `try_days` (default 14). Get today from `date +%F` and `check_on` from `python3 -I -c "import datetime; print(datetime.date.today() + datetime.timedelta(days=14))"`; never guess the date. Add a reason that says what to check on that date: their own answer to question 3, and running `/skill-doctor` to see if it fired.
 
 Rule of thumb: covered by an installed skill → skip or swap. Problem rarely in history → skip. Shows up and nothing covers it → try for 14 days.
+
+Thin history (`enough_history` false): never pick `install`. Pick from skip, try or swap, mostly on their answers. Make the first reason say that the history was thin, with its numbers ("only 4 sessions over 3 days").
+
+Who goes into `at_home`, which also sets the page headline:
+- `skip` or `swap` because an installed skill already does the job: `at_home` lists those skills. The page headline is then "We have <candidate> at home."
+- `install`, `try`, or `skip` for another reason (the problem rarely shows up): `at_home` is empty `[]`. Then the headline is the verdict word. Mention any partial overlap in `reasons` instead.
 
 Give 2 to 4 reasons. Every reason points at evidence: a number from history ("12 of 45 sessions mention a spec"), an at-home skill by name, one of their answers, or what a script does. Compare `adds.always_on_tokens` with their cost answer. Use "shows up with" or "came before", never "caused" or "made".
 
 ## 7. Write the report and show it
 
-Write `<run_dir>/report.json` in this exact shape:
+Write `<run_dir>/report-draft.json` with everything except `history`, in this shape:
 
 ```json
 {
@@ -100,19 +122,27 @@ Write `<run_dir>/report.json` in this exact shape:
                 "scripts": [{"path": "", "does": ""}]},
   "verdict": {"kind": "install|skip|try|swap", "reasons": [""], "try_days": 14, "check_on": "YYYY-MM-DD", "swap_remove": ""},
   "at_home": [{"name": "", "source": "", "why_same": ""}],
-  "history": "<the history JSON exactly as the CLI printed it>",
   "answers": {"fixes": "", "cost_ok": "", "success_signal": ""},
   "limits": [""]
 }
 ```
 
-- `candidate.name`: the repo or skill name. `adds`: counts from the inventory (length of each list) and its `always_on_tokens`. `scripts`: one entry per script and hook you read that matters (skip copies for other shells), plus one for the main install step if there is one (`"path": "install step"`).
+- `candidate.name`: the repo or skill name.
+- `adds`: the corrected counts from step 2, plus the inventory's `always_on_tokens`.
+- `scripts`: one entry per script and hook you read that matters, skipping copies for other shells. Add one more for the main install step if there is one (`"path": "install step"`).
 - `verdict.kind`: one word. Leave `try_days` / `check_on` out unless it is `try`, and `swap_remove` out unless it is `swap`.
-- `history`: paste the whole object; don't edit it. The page hides snippets and project names until the user clicks to show them.
-- `limits`: always these three, plus any others you found:
+- `limits`: always these three:
   - "Correlation, not proof."
   - "Logs usually cover about 30 days."
   - "Effects without a skill call are not seen."
+
+  If you corrected the counts, add one line on what you dropped, for example "Counts leave out the repo's own .github skills and duplicate preset commands." Add any other limits you found.
+
+Merge in the history file; don't retype it. The page hides snippets and project names until the user clicks to show them.
+
+```
+python3 -I -c "import json,sys; d=sys.argv[1]; r=json.load(open(d+'/report-draft.json')); r['history']=json.load(open(d+'/history.json')); json.dump(r, open(d+'/report.json','w'), ensure_ascii=False, indent=1)" "<run_dir>"
+```
 
 Then render and open it:
 
@@ -123,6 +153,6 @@ xdg-open "<run_dir>/page.html"    # Linux
 ```
 
 End in chat with the verdict in 3 lines:
-1. The headline: `We have <candidate> at home.` and the at-home skill, when `at_home` is not empty; otherwise the verdict word.
+1. The headline. When `at_home` is not empty: `We have <candidate> at home. The <candidate> at home: <skill>.` Otherwise the verdict word (for example `Try for 14 days.`).
 2. The strongest reason, with its number or source.
 3. What to do next (for `try`: the check date and what to check; for `swap`: the skill to remove), and the page path.
