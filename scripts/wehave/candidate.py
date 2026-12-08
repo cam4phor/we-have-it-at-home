@@ -183,7 +183,7 @@ def inventory(root: Path) -> dict:
             sizes[rel] = (root / rel).stat().st_size
         except OSError:
             sizes[rel] = 0
-    files = sorted(tier, key=lambda r: (tier[r], sizes[r], r))[:_MAX_FILES]
+    files = sorted(tier, key=lambda r: (tier[r], r.count("/"), sizes[r], r))[:_MAX_FILES]
     return {
         "name": root.name,
         "readme_head": "\n".join(readme_text.splitlines()[:60]),

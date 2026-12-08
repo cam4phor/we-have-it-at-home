@@ -96,6 +96,18 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(inv["files_to_read"][1], "commands/cmd.md")
             self.assertEqual(inv["always_on_tokens"], -(-(len("big") + 4 + len("cmd") + 4) // 4))
 
+    def test_shallow_beats_deep_within_tier(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "templates/commands").mkdir(parents=True)
+            (root / "templates/commands/big.md").write_text("z" * 9000)
+            for i in range(35):
+                d = root / f"presets/p{i}/commands"
+                d.mkdir(parents=True)
+                (d / "small.md").write_text("a")
+            files = candidate.inventory(root)["files_to_read"]
+            self.assertEqual(files[0], "templates/commands/big.md")
+
 
 if __name__ == "__main__":
     unittest.main()
