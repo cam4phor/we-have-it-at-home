@@ -400,5 +400,34 @@ class CandidateTests(unittest.TestCase):
             (root / ".claude-plugin/plugin.json").write_text(json.dumps({"commands": "../../etc"}))
             self.assertEqual(candidate.inventory(root)["commands"], [])
 
+    def test_ref_starting_with_dash_rejected(self):
+        for link in ("https://github.com/o/r/tree/-x/skills", "https://github.com/o/r/tree/--upload-pack=x"):
+            with self.assertRaises(ValueError) as cm:
+                candidate.resolve_link(link)
+            self.assertEqual(str(cm.exception), "Paste a GitHub link or a local folder")
+
+    def test_uppercase_sha_lowercased(self):
+        sha = "0123456789ABCDEF0123456789ABCDEF01234567"
+        r = candidate.resolve_link(f"https://github.com/o/r/tree/{sha}")
+        self.assertEqual(r["ref"], sha.lower())
+        calls = []
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "c"
+            with mock.patch("subprocess.run", side_effect=lambda cmd, **k: calls.append(cmd)):
+                candidate.fetch(r, dest)
+        self.assertTrue(any("fetch" in c and sha.lower() in c for c in calls))
+
+    def test_no_retry_after_timeout(self):
+        r = candidate.resolve_link("https://github.com/o/r/tree/feature/foo/x")
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            raise subprocess.TimeoutExpired("git", 120)
+        with tempfile.TemporaryDirectory() as td, mock.patch("subprocess.run", side_effect=fake):
+            with self.assertRaisesRegex(ValueError, "Couldn't download"):
+                candidate.fetch(r, Path(td) / "c")
+        self.assertEqual(len(calls), 1)
+
 if __name__ == "__main__":
     unittest.main()

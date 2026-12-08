@@ -49,17 +49,19 @@ class ScrubTests(unittest.TestCase):
         text = "alpha secretpart beta gamma"
         self.assertEqual(window(text, 8, 22), (" beta ", 16))
         self.assertEqual(window(text, 0, 100), (text, 0))
-        self.assertEqual(window("x" * 50, 5, 20), ("[key]", 5))
+        self.assertEqual(window("x" * 50, 5, 20), ("x" * 15, 5))  # plain run: cut, not masked
+        self.assertEqual(window("aB3" * 50, 5, 20), ("[key]", 5))  # token-like run: masked
 
     def test_snippet_of_long_text_is_fast(self):
         import time
         t = time.monotonic()
         out = snippet("x" * 2_000_000)
         self.assertLess(time.monotonic() - t, 2)
-        self.assertLessEqual(len(out), 200)
+        self.assertEqual(out, "x" * 200)
+        self.assertEqual(snippet("y" * 5000, around=2500), "y" * 200)
         self.assertEqual(snippet("hi " + "x" * 2_000_000), "hi")
-        key = "sk-ant-api03-" + "q" * 5000
-        self.assertNotIn("q", snippet("start " + key + " tail", around=2000))
+        key = "sk-ant-api03-" + "qR7" * 2000
+        self.assertNotIn("qR7", snippet("start " + key + " tail", around=2000))
 
 if __name__ == "__main__":
     unittest.main()

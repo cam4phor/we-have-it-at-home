@@ -14,14 +14,16 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _DIGITS = re.compile(r"\d{6,}")
 
 
+def _key_like(s):
+    if re.search(r"\d", s) and re.search(r"[A-Za-z]", s):
+        return True
+    return any(len(part) >= 32 and re.search(r"[A-Z]", part) and re.search(r"[a-z]", part)
+               for part in s.split("/"))
+
+
 def _mask_run(m):
     s = m.group(0)
-    if re.search(r"\d", s) and re.search(r"[A-Za-z]", s):
-        return "[key]"
-    for part in s.split("/"):
-        if len(part) >= 32 and re.search(r"[A-Z]", part) and re.search(r"[a-z]", part):
-            return "[key]"
-    return s
+    return "[key]" if _key_like(s) else s
 
 
 def _user():
@@ -51,14 +53,15 @@ def window(text, lo, hi):
     """(text[lo:hi] without a word cut in half at either edge, start index of what is kept).
 
     A secret cut in half can lose the part scrub() recognises it by, so a cut word is dropped.
-    A window that is all one cut word is a piece of an over-long token: it becomes "[key]".
+    A window that is all one cut word is a piece of an over-long run: "[key]" if it looks like a
+    key (the rule scrub() masks by), else kept as it is.
     """
     lo, hi = max(0, lo), min(len(text), hi)
     w, start = text[lo:hi], lo
     cut_lo = lo > 0 and not text[lo - 1].isspace() and w[:1] and not w[0].isspace()
     cut_hi = hi < len(text) and not text[hi].isspace() and w[-1:] and not w[-1].isspace()
     if (cut_lo or cut_hi) and not any(c.isspace() for c in w):
-        return "[key]", lo
+        return ("[key]" if _key_like(w) else w), lo
     if cut_lo:
         i = next(i for i, c in enumerate(w) if c.isspace())
         w, start = w[i:], lo + i

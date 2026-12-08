@@ -16,7 +16,7 @@ from .installed import read_frontmatter
 
 _ERR = "Paste a GitHub link or a local folder"
 _OUTSIDE = "That link points outside the repo"
-_SHA = re.compile(r"[0-9a-f]{40}")
+_SHA = re.compile(r"[0-9a-fA-F]{40}")
 _MAX_REF_PARTS = 3  # a ref like feature/foo/bar: tried 1, 2, then 3 segments long
 _GIT_ENV = {"GIT_LFS_SKIP_SMUDGE": "1", "GIT_TERMINAL_PROMPT": "0"}
 _SKIP_DIRS = {"node_modules", "__pycache__", "venv"}
@@ -60,6 +60,10 @@ def resolve_link(link: str) -> dict:
                 raise ValueError(_OUTSIDE)
             blob = parts[0].lower() == "blob"
             after = parts[1:]
+            if after[0].startswith("-"):
+                raise ValueError(_ERR)  # never let a ref read as a git option
+            if _SHA.fullmatch(after[0]):
+                after[0] = after[0].lower()
             # A ref may hold slashes (feature/foo). Offline we can't tell, so fetch tries the
             # shortest first and these longer splits after it.
             splits = []
@@ -123,9 +127,11 @@ def fetch(resolved: dict, dest: Path) -> Path:
             break
         except FileNotFoundError:
             raise ValueError("git is not installed; install git and try again.") from None
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
             if not existed and dest.exists() and not dest.is_symlink():
                 shutil.rmtree(dest, ignore_errors=True)  # a half-made folder from this try
+            if not isinstance(e, subprocess.CalledProcessError):
+                break  # a timeout or OS error: a longer ref won't help
     if subpath is None:
         raise ValueError(f"Couldn't download {resolved['clone_url']}: "
                          "check the link is public and the branch exists.")
@@ -319,7 +325,7 @@ def _plugin_json(root: Path, hooks: list, mcp: list, skills: list, commands: lis
         rel, target = hit
         if target.is_file():
             return [(rel, target)]
-        return [(f"{rel}/{r}" if rel != "." else r, p) for r, p in _walk(target)]
+        return [(f"{rel}/{r}", p) for r, p in _walk(target)]
 
     for spec in paths(data.get("commands")):
         for rel, p in files(spec):

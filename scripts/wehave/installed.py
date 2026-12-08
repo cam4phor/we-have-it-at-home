@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 _FM_MAX_LINES = 60
+_FM_MAX_LINE = 1 << 20
 
 
 def read_frontmatter(path: Path) -> dict:
@@ -16,7 +17,10 @@ def read_frontmatter(path: Path) -> dict:
     """
     try:
         with open(path, encoding="utf-8-sig", errors="replace") as f:
-            lines = [f.readline() for _ in range(_FM_MAX_LINES + 1)]
+            first = f.readline(16)  # "---" and a line end; a long first line is no fence
+            if first.strip() != "---":
+                return {}
+            lines = [first] + [f.readline(_FM_MAX_LINE) for _ in range(_FM_MAX_LINES)]
     except OSError:
         return {}
     lines = [ln.rstrip("\r\n") for ln in lines if ln]
@@ -103,7 +107,7 @@ def installed_skills(claude_home: Path, project_dir: Path | None) -> list:
     out = list(_skills_in(claude_home, "", "user"))
     out += list(_commands_in(claude_home, "", "user"))
     settings = [("user", claude_home / "settings.json")]
-    if project_dir:
+    if project_dir and not _same_dir(Path(project_dir) / ".claude", claude_home):
         proj = Path(project_dir) / ".claude"
         out += list(_skills_in(proj, "", "project"))
         out += list(_commands_in(proj, "", "project"))

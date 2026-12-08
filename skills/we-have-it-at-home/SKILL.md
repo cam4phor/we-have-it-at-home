@@ -17,7 +17,9 @@ Resolve the absolute path to `wehave_cli.py` before anything else. Take the firs
 1. `${CLAUDE_PLUGIN_ROOT}/scripts/wehave_cli.py`
 2. `${CLAUDE_SKILL_DIR}/../../scripts/wehave_cli.py`
 3. Two levels up from this SKILL.md's folder (it lives in `skills/we-have-it-at-home/`), then `scripts/wehave_cli.py`. Claude Code usually shows this folder as "Base directory for this skill" above this text.
-4. Last resort, the newest version: `find ~/.claude/plugins -path '*we-have-it-at-home*/scripts/wehave_cli.py' 2>/dev/null | sort -V | tail -1`
+4. Last resort, the newest installed version (sorted by its version folder):
+   `find ~/.claude/plugins/cache -path '*/we-have-it-at-home/*/scripts/wehave_cli.py' 2>/dev/null | awk -F/ '{print $(NF-2) " " $0}' | sort -k1,1V | tail -1 | cut -d' ' -f2-`
+   If that prints nothing: `find ~/.claude/plugins -path '*we-have-it-at-home*/scripts/wehave_cli.py' 2>/dev/null | head -1`
 
 If none exists, tell the user the plugin's scripts folder is missing and stop. Otherwise call the absolute path `CLI` and use it in every command below:
 

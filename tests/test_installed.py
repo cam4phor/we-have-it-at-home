@@ -83,6 +83,15 @@ class InstalledTest(unittest.TestCase):
         self.assertNotIn("p:beta", got)  # turned off in settings.local.json
         self.assertIn("alpha", got)
 
+    def test_project_that_is_home_not_listed_twice(self):
+        # a project dir whose .claude is the claude home itself (working from ~)
+        fake_proj = Path(self.tmp.name) / "proj-home"
+        fake_proj.mkdir()
+        (fake_proj / ".claude").symlink_to(self.home)
+        got = [x["name"] for x in installed_skills(self.home, fake_proj)]
+        self.assertEqual(sorted(got), sorted(set(got)))
+        self.assertEqual(got.count("alpha"), 1)
+
 
 class FrontmatterTest(unittest.TestCase):
     def fm(self, text, encoding="utf-8"):
@@ -105,3 +114,28 @@ class FrontmatterTest(unittest.TestCase):
         self.assertEqual(self.fm("---\nname: a\ndescription: d\n" + "body: line\n" * 100), {})
         self.assertEqual(self.fm("---\nname: a\n" + "k: v\n" * 70 + "---\n"), {})
         self.assertEqual(self.fm("---\nname: a\n---\n")["name"], "a")
+
+    def test_first_line_is_capped(self):
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "SKILL.md"
+            f.write_text("x" * 5_000_000 + "\n---\nname: a\n---\n")
+            from unittest import mock
+            real_open = open
+            sizes = []
+
+            class Spy:
+                def __init__(self, fh):
+                    self.fh = fh
+
+                def readline(self, *a):
+                    sizes.append(a[0] if a else None)
+                    return self.fh.readline(*a)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *e):
+                    self.fh.close()
+            with mock.patch("builtins.open", side_effect=lambda *a, **k: Spy(real_open(*a, **k))):
+                self.assertEqual(read_frontmatter(f), {})
+            self.assertTrue(sizes and all(isinstance(n, int) and n <= 1 << 20 for n in sizes), sizes)
