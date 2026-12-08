@@ -15,8 +15,10 @@ from .installed import read_frontmatter
 
 _ERR = "Paste a GitHub link or a local folder"
 _SKIP_DIRS = {"node_modules", "__pycache__", "venv"}
-# Maintainer-only folders: not what a user gets. Dot-folders (.github, .git, ...) are skipped too.
+# Maintainer-only folders: not what a user gets. Dot-folders (.github, .git, ...) are skipped too,
+# except the two Claude Code reads from a repo it is pointed at.
 _REPO_ONLY_DIRS = {"tests", "docs"}
+_KEEP_DOT_DIRS = {".claude", ".claude-plugin"}
 # Extras a user may add later: listed under `optional`, left out of the counts.
 _OPTIONAL_DIRS = {"presets", "extensions", "examples", "variants", "samples", "contrib"}
 _SCRIPT_EXT = {".sh", ".py", ".ps1", ".js", ".ts"}
@@ -94,7 +96,8 @@ def _walk(root: Path):
     """Yield (relative posix path, absolute Path) for regular files; never follows links."""
     for dirpath, dirnames, filenames in os.walk(root):
         in_skills = os.path.basename(dirpath) == "skills"  # skills/docs is a skill, not docs
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS
+                             and (not d.startswith(".") or d in _KEEP_DOT_DIRS)
                              and (in_skills or d not in _REPO_ONLY_DIRS)
                              and not os.path.islink(os.path.join(dirpath, d)))
         for f in sorted(filenames):

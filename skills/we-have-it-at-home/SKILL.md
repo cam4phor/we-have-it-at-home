@@ -47,13 +47,13 @@ Tell the user in one line: "I'll read <link> as text and look at your local Clau
 CLI fetch "<link>"
 ```
 
-You get `root`, `run_dir` and `inventory` (`name`, `skills`, `commands`, `hooks`, `mcp_servers`, `scripts`, `script_variants`, `optional`, `install_steps`, `always_on_tokens`, `readme_head`, `files_to_read`). Keep `run_dir`; every file you write goes there.
+You get `root`, `run_dir` and `inventory` (`name` (the linked subfolder's name, else the repo's), `skills`, `commands`, `hooks`, `mcp_servers`, `scripts`, `script_variants`, `optional`, `install_steps`, `always_on_tokens`, `readme_head`, `files_to_read`). Keep `run_dir`; every file you write goes there.
 
 Read every path in `files_to_read` with the Read tool, as text. Then write down:
 - `what_it_does`: two plain sentences on the job it does for the user.
 - For each script and hook: what it would do, in plain words ("makes a feature branch", "downloads templates from GitHub", "writes into .claude/commands"). Say if it touches the network, git or files outside its folder.
 - What the user would really get. The inventory already counts only that:
-  - it skips dot-folders (the repo's own `.github/` skills and scripts), `tests/` and `docs/`;
+  - it skips dot-folders (the repo's own `.github/` skills and scripts), `tests/` and `docs/`, but reads `.claude/` and `.claude-plugin/`;
   - skills, commands and scripts under `presets/`, `extensions/`, `examples/`, `variants/`, `samples/` or `contrib/` go in `optional` and are left out of the counts and of `always_on_tokens`;
   - copies of one script for other shells (bash, PowerShell, Python) are one entry in `scripts`; `script_variants` lists the copies;
   - `install_steps` come only from code blocks and command lines in the README, plus `pyproject.toml` / `package.json`.

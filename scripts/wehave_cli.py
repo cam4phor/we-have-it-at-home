@@ -57,7 +57,8 @@ def cmd_fetch(a):
                 shutil.rmtree(dest, ignore_errors=True)
             raise
         inv = candidate.inventory(root)
-        inv["name"] = resolved["name"]  # the repo's name, not the "candidate" clone folder
+        # The subfolder's or repo's name, not the "candidate" clone folder.
+        inv["name"] = resolved["subpath"].rstrip("/").rsplit("/", 1)[-1] or resolved["name"]
         emit({"root": str(root), "run_dir": str(out), "inventory": inv})
     except ValueError as e:
         raise CliError(str(e))

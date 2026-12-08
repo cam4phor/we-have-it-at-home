@@ -211,5 +211,25 @@ class CandidateTests(unittest.TestCase):
         self.assertIn(".claude-plugin/plugin.json", inv["files_to_read"])
 
 
+    def test_dot_claude_folders_are_walked(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for rel, text in ((".claude/skills/foo/SKILL.md", "---\nname: foo\ndescription: f\n---\n"),
+                              (".claude/commands/bar.md", "---\ndescription: b\n---\n"),
+                              (".claude-plugin/commands/baz.md", "---\ndescription: z\n---\n"),
+                              (".github/skills/maint/SKILL.md", "---\nname: maint\n---\n"),
+                              (".vscode/commands/v.md", "x"),
+                              (".devcontainer/scripts/d.sh", "x"),
+                              (".other/commands/o.md", "x")):
+                f = root / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text)
+            inv = candidate.inventory(root)
+            self.assertEqual([s["name"] for s in inv["skills"]], ["foo"])
+            self.assertEqual(sorted(c["path"] for c in inv["commands"]),
+                             [".claude-plugin/commands/baz.md", ".claude/commands/bar.md"])
+            self.assertEqual(inv["scripts"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

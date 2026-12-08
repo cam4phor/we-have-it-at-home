@@ -137,5 +137,34 @@ class CliTest(unittest.TestCase):
         self.assertTrue(d["root"].endswith("candidate"))
 
 
+    def _fetch_name(self, link, make):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        from unittest import mock
+        import wehave_cli
+
+        def fake_fetch(resolved, dest):
+            target = dest / resolved["subpath"] if resolved["subpath"] else dest
+            make(target)
+            return target
+        out = Path(self.tmp.name) / ("gh" + str(abs(hash(link))))
+        buf = io.StringIO()
+        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch), \
+                redirect_stdout(buf):
+            wehave_cli.cmd_fetch(SimpleNamespace(link=link, out=str(out)))
+        return json.loads(buf.getvalue())["inventory"]["name"]
+
+    def test_fetch_name_uses_subfolder(self):
+        def skill(d):
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text("---\nname: pdf\n---\n")
+        self.assertEqual(self._fetch_name("https://github.com/anthropics/skills", skill), "skills")
+        self.assertEqual(self._fetch_name(
+            "https://github.com/anthropics/skills/tree/main/skills/pdf", skill), "pdf")
+        self.assertEqual(self._fetch_name(
+            "https://github.com/anthropics/skills/blob/main/skills/pdf/SKILL.md", skill), "pdf")
+
+
 if __name__ == "__main__":
     unittest.main()
