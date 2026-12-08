@@ -1,0 +1,37 @@
+import getpass
+import unittest
+
+from wehave.scrub import scrub, snippet
+
+
+class ScrubTests(unittest.TestCase):
+    def test_scrubs_keys(self):
+        for key in ("sk-ant-api03-AbC123xyz456defGHI789", "ghp_" + "a1B2" * 9, "AKIA" + "ABCDEFGHIJKLMNOP"):
+            out = scrub(f"key {key} ok")
+            self.assertNotIn(key, out)
+            self.assertIn("[key]", out)
+        self.assertNotIn("sk-ant", scrub("key sk-ant-api03-AbC123xyz456defGHI789 ok"))
+
+    def test_scrubs_long_runs(self):
+        out = scrub("tok " + "Ab1_-+/=" * 5 + " end")
+        self.assertIn("[key]", out)
+
+    def test_scrubs_email_and_digits(self):
+        out = scrub("mail me@x.com 9876543210")
+        self.assertNotIn("@", out)
+        self.assertNotIn("9876543210", out)
+
+    def test_scrubs_home_user(self):
+        self.assertEqual(scrub(f"/Users/{getpass.getuser()}/code"), "~/code")
+
+    def test_snippet_length(self):
+        self.assertEqual(len(snippet("a" * 1000)), 200)
+        self.assertEqual(snippet("x\n\n y"), "x y")
+
+    def test_snippet_centred(self):
+        text = "a" * 500 + "debug" + "b" * 495
+        self.assertIn("debug", snippet(text, around=500))
+
+
+if __name__ == "__main__":
+    unittest.main()
