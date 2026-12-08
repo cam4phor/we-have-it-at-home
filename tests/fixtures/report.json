@@ -1,0 +1,23 @@
+{
+  "candidate": {"name": "spec-kit", "link": "https://github.com/github/spec-kit",
+    "what_it_does": "Turns a feature idea into a spec, a plan and a task list before any code is written.",
+    "adds": {"skills": 0, "commands": 7, "hooks": 0, "mcp_servers": 0, "always_on_tokens": 1800},
+    "scripts": [{"path": "scripts/bash/create-new-feature.sh", "does": "Makes a numbered feature branch and folder"},
+                {"path": "scripts/bash/setup-plan.sh", "does": "Copies the plan template into the feature folder"}]},
+  "verdict": {"kind": "swap", "reasons": ["Your brainstorming and writing-plans skills already cover spec then plan.", "It adds 7 commands you would have to learn.", "Spec-kit needs its own folder layout, which clashes with yours."],
+    "try_days": 14, "check_on": "2026-12-22", "swap_remove": "superpowers:writing-plans"},
+  "at_home": [{"name": "superpowers", "source": "superpowers plugin", "why_same": "brainstorming, writing-plans and executing-plans cover the same idea, plan, build flow."}],
+  "history": {"sessions": 45, "first": "2026-11-05", "last": "2026-12-07", "days": 33,
+    "projects": ["reels-studio", "we-have-it-at-home", "second-brain"],
+    "skills_fired": [{"name": "superpowers:brainstorming", "count": 14, "sessions": 11, "last": "2026-12-06"},
+                     {"name": "superpowers:writing-plans", "count": 9, "sessions": 8, "last": "2026-12-07"}],
+    "never_fired": ["superpowers:finishing-a-development-branch"],
+    "tool_mix": [["Bash", 812], ["Read", 640], ["Edit", 311]],
+    "corrections": {"total": 23, "near_skill": {"superpowers:writing-plans": 4}},
+    "matched_moments": 6,
+    "snippets": ["plan the feature before we write any code", "no, I said the spec first"],
+    "first_prompts": ["make a reel about claude code skills", "plan the page for the reel studio"],
+    "enough_history": true},
+  "answers": {"fixes": "Features start without a clear spec.", "cost_ok": "a little (about 5%)", "success_signal": "Fewer 'no, I said' corrections in 2 weeks."},
+  "limits": ["Correlation, not proof.", "Logs usually cover about 30 days.", "Effects without a skill call are not seen."]
+}

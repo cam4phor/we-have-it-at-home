@@ -1,0 +1,153 @@
+"""Render the result page: one self-contained HTML file, no external requests."""
+from html import escape
+from pathlib import Path
+
+DISPLAY = '"Big Shoulders Display","Big Shoulders",Impact,"Arial Narrow",system-ui,sans-serif'
+
+CSS = """
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#F4EFE6;color:#211F1C;
+font:18px/1.5 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:28px 18px 56px}
+h1,h2,.num,.verdict{font-family:DISPLAY}
+h1{font-weight:900;font-size:clamp(46px,14vw,88px);line-height:1;margin:8px 0 10px;text-transform:uppercase;letter-spacing:.01em}
+h1 span{border-bottom:6px solid #D97757;padding-bottom:2px}
+h2{font-weight:800;font-size:26px;text-transform:uppercase;margin:0 0 10px;letter-spacing:.02em}
+.under{font-size:20px;color:#6E665B;margin:14px 0 0}
+.card{background:#FBF8F2;border-radius:14px;padding:18px;margin:16px 0;box-shadow:0 1px 3px rgba(33,31,28,.08),0 6px 18px rgba(33,31,28,.05)}
+.verdict{font-weight:900;font-size:40px;line-height:1.05;text-transform:uppercase;margin:0 0 8px}
+.soft{color:#6E665B}
+ul{margin:8px 0;padding-left:22px}li{margin:4px 0}
+code{font-family:"Atkinson Hyperlegible Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:8px 0}
+.stat{background:#F4EFE6;border:1px solid #D3CABB;border-radius:10px;padding:10px 12px}
+.num{font-weight:900;font-size:38px;line-height:1;display:block}
+.lab{color:#6E665B;font-size:14px}
+button{font:inherit;font-weight:700;background:#FBF8F2;color:#211F1C;border:2px solid #211F1C;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
+.limits{color:#6E665B;font-size:15px}
+.note{border-left:4px solid #D3CABB;padding-left:12px}
+[data-private]{display:none}
+body.show [data-private]{display:revert}
+body.show span[data-private]{display:inline}
+a{color:inherit}
+@media(min-width:700px){main{padding-top:56px}.stats{grid-template-columns:repeat(4,1fr)}}
+""".replace("DISPLAY", DISPLAY)
+
+JS = ("document.getElementById('reveal').onclick=function(){"
+      "var s=document.body.classList.toggle('show');"
+      "this.textContent=s?'Hide details':'Show details'}")
+
+
+def e(v):
+    return escape(str(v if v is not None else ""), quote=True)
+
+
+def _lis(items, private=False):
+    attr = " data-private" if private else ""
+    return "".join(f"<li{attr}>{e(i)}</li>" for i in items)
+
+
+def _stat(n, label):
+    return f'<div class="stat"><span class="num">{e(n)}</span><span class="lab">{e(label)}</span></div>'
+
+
+def _verdict_word(v):
+    kind = v.get("kind", "")
+    if kind == "install":
+        return "Install"
+    if kind == "skip":
+        return "Skip"
+    if kind == "try":
+        return f"Try for {v.get('try_days', 14)} days"
+    if kind == "swap":
+        return f"Swap: remove {v.get('swap_remove', '')}"
+    return str(kind).title()
+
+
+def render(report, out):
+    out = Path(out)
+    c = report.get("candidate") or {}
+    v = report.get("verdict") or {}
+    at_home = report.get("at_home") or []
+    h = report.get("history") or {}
+    ans = report.get("answers") or {}
+    adds = c.get("adds") or {}
+    name = c.get("name", "")
+    word = _verdict_word(v)
+    parts = []
+
+    if at_home:
+        installed = ", ".join(a.get("name", "") for a in at_home)
+        parts.append(f'<h1><span>We have {e(name)} at home.</span></h1>'
+                     f'<p class="under">The {e(name)} at home: {e(installed)}</p>')
+    else:
+        parts.append(f'<h1><span>{e(word)}</span></h1>')
+    if c.get("link"):
+        parts.append(f'<p class="soft"><a href="{e(c["link"])}">{e(name)}</a></p>')
+
+    when = ""
+    if v.get("kind") == "try" and v.get("check_on"):
+        when = f'<p class="soft">Check on {e(v["check_on"])}.</p>'
+    parts.append(f'<section class="card"><p class="verdict">{e(word)}</p>'
+                 f'<ul>{_lis(v.get("reasons") or [])}</ul>{when}</section>')
+
+    if at_home:
+        items = "".join(
+            f'<li><b>{e(a.get("name"))}</b> <span class="soft">({e(a.get("source"))})</span>'
+            f'<br>{e(a.get("why_same"))}</li>' for a in at_home)
+        parts.append(f'<section class="card"><h2>You already have</h2><ul>{items}</ul></section>')
+
+    fired = h.get("skills_fired") or []
+    corr = h.get("corrections") or {}
+    stats = "".join([
+        _stat(h.get("sessions", 0), "sessions"),
+        _stat(h.get("days", 0), "days of history"),
+        _stat(len(fired), "skills used"),
+        _stat(corr.get("total", 0), "corrections"),
+    ])
+    hist = [f'<section class="card"><h2>How you work</h2><div class="stats">{stats}</div>']
+    if fired:
+        hist.append("<ul>" + "".join(
+            f'<li><code>{e(s.get("name"))}</code> {e(s.get("count"))} times in '
+            f'{e(s.get("sessions"))} sessions</li>' for s in fired[:5]) + "</ul>")
+    if h.get("matched_moments"):
+        hist.append(f'<p>{e(h["matched_moments"])} moments in your history match what this does.</p>')
+    if h.get("projects"):
+        hist.append('<p class="soft">Projects: ' + ", ".join(
+            f'<span data-private>{e(p)}</span>' for p in h["projects"]) + "</p>")
+    if h.get("snippets"):
+        hist.append(f'<p class="soft" data-private>Moments that matched</p><ul>{_lis(h["snippets"], True)}</ul>')
+    if h.get("first_prompts"):
+        hist.append(f'<p class="soft" data-private>How your sessions start</p>'
+                    f'<ul>{_lis(h["first_prompts"], True)}</ul>')
+    hist.append('<button id="reveal" type="button">Show details</button></section>')
+    parts.append("".join(hist))
+
+    plain = [_stat(adds.get(k, 0), lab) for k, lab in (
+        ("skills", "skills"), ("commands", "commands"), ("hooks", "hooks"),
+        ("mcp_servers", "tool servers"), ("always_on_tokens", "tokens in every session"))]
+    scr = "".join(f'<li><code>{e(s.get("path"))}</code> {e(s.get("does"))}</li>'
+                  for s in c.get("scripts") or [])
+    parts.append(f'<section class="card"><h2>What it would add</h2><p>{e(c.get("what_it_does"))}</p>'
+                 f'<div class="stats">{"".join(plain)}</div>'
+                 + (f"<ul>{scr}</ul>" if scr else "") + "</section>")
+
+    parts.append('<section class="card"><h2>Your answers</h2><ul>'
+                 f'<li><b>Hope it fixes:</b> {e(ans.get("fixes"))}</li>'
+                 f'<li><b>Extra cost that is fine:</b> {e(ans.get("cost_ok"))}</li>'
+                 f'<li><b>Worked if:</b> {e(ans.get("success_signal"))}</li></ul></section>')
+
+    note = ""
+    if not h.get("enough_history"):
+        note = '<p class="note">Not enough history yet; this verdict leans on your answers.</p>'
+    parts.append(f'<section class="card limits"><h2>Limits</h2>{note}'
+                 f'<ul>{_lis(report.get("limits") or [])}</ul></section>')
+
+    doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+           '<meta name="viewport" content="width=device-width,initial-scale=1">'
+           f'<title>We have it at home: {e(name)}</title><style>{CSS}</style></head>'
+           f'<body><main>{"".join(parts)}</main><script>{JS}</script></body></html>')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(doc, encoding="utf-8")
+    return out
