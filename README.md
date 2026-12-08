@@ -4,6 +4,10 @@ Before you install a Claude Code skill, plugin or skills repo, point this at its
 It reads the candidate as text, reads your local Claude Code history and installed skills, and asks you three questions.
 Then it says install, skip, try it for a while, or swap it for a skill you already have, and opens a one-page result.
 
+## Requirements
+
+Python 3.10 or newer, and git (to download the link you check). Claude Code runs the scripts with `python3`.
+
 ## Install
 
 ```
@@ -25,4 +29,4 @@ Depending on your Claude Code version, the command may show namespaced as `/we-h
 
 ## Privacy
 
-Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow `git clone` of the link you give, and nothing from it is run. Results are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details".
+Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow `git clone` of the link you give, and nothing from it is run. Results are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details", and swaps any project name in the visible text for "a project". The hidden details are still inside `page.html`, so share a screenshot of the page, not the file.
