@@ -7,6 +7,7 @@ if sys.version_info < (3, 10):  # checked before anything newer is imported
     sys.exit(2)
 
 import argparse
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,21 @@ def _default_run_dir():
     return _home() / "we-have-it-at-home" / datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
-_MARK = ".wehave-clone"  # written into every folder this tool clones; only those are ever deleted
+# Written beside the clone, in the run folder, before cloning. Never inside the clone: the
+# candidate controls that content (a link there could point anywhere). Only a candidate/
+# folder with this marker beside it is ever deleted.
+_MARK = ".wehave-candidate"
+
+
+def _write_mark(mark: Path):
+    """Create the marker file; never through a link, never over something already there."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(mark, flags, 0o644)
+    except OSError:
+        raise CliError(f"Couldn't write in {mark.parent}; pick another --out folder.") from None
+    with os.fdopen(fd, "w") as f:
+        f.write("The candidate/ folder here was cloned by we-have-it-at-home; safe to delete.\n")
 
 
 def cmd_fetch(a):
@@ -49,19 +64,23 @@ def cmd_fetch(a):
         root = None
         out.mkdir(parents=True, exist_ok=True)
         github = resolved["kind"] == "github"
-        if github and (dest.exists() or dest.is_symlink()):
-            if dest.is_symlink() or not (dest / _MARK).is_file():
+        if github:
+            mark = out / _MARK
+            present = dest.exists() or dest.is_symlink()
+            ours = mark.is_file() and not mark.is_symlink()
+            if mark.is_symlink() or (present and (dest.is_symlink() or not ours)):
                 raise CliError(f"{dest} already exists and this tool didn't make it; "
                                "pick another --out folder.")
-            shutil.rmtree(dest)
+            if not ours:
+                _write_mark(mark)
+            if present:
+                shutil.rmtree(dest)
         try:
             root = candidate.fetch(resolved, dest)
         except ValueError:
             if github and dest.exists() and not dest.is_symlink():
                 shutil.rmtree(dest, ignore_errors=True)  # only ever our own half-made clone
             raise
-        if github:
-            (dest / _MARK).write_text("Cloned by we-have-it-at-home; safe to delete.\n")
         inv = candidate.inventory(root)
         # The linked subfolder's or repo's name, not the "candidate" clone folder.
         if github and Path(root).resolve() != dest.resolve():

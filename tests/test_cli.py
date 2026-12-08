@@ -166,39 +166,76 @@ class CliTest(unittest.TestCase):
             "https://github.com/anthropics/skills/blob/main/skills/pdf/SKILL.md", skill), "pdf")
 
 
-    def test_fetch_keeps_folder_it_did_not_make(self):
+    def _cmd_fetch(self, out, fake_fetch):
         import io
         from contextlib import redirect_stdout
         from types import SimpleNamespace
         from unittest import mock
         import wehave_cli
+        args = SimpleNamespace(link="https://github.com/github/spec-kit", out=str(out))
+        buf = io.StringIO()
+        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch), \
+                redirect_stdout(buf):
+            wehave_cli.cmd_fetch(args)
+        return json.loads(buf.getvalue())
+
+    def test_fetch_keeps_folder_it_did_not_make(self):
+        import wehave_cli
+        calls = []
 
         def fake_fetch(resolved, dest):
+            calls.append(dest)
             (dest / "commands").mkdir(parents=True)
             return dest
         out = Path(self.tmp.name) / "run"
         mine = out / "candidate" / "notes.txt"
         mine.parent.mkdir(parents=True)
         mine.write_text("keep me")
-        args = SimpleNamespace(link="https://github.com/github/spec-kit", out=str(out))
-        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch) as f, \
-                redirect_stdout(io.StringIO()):
-            with self.assertRaises(wehave_cli.CliError):
-                wehave_cli.cmd_fetch(args)
-            self.assertFalse(f.called)
+        with self.assertRaises(wehave_cli.CliError):
+            self._cmd_fetch(out, fake_fetch)
+        self.assertEqual(calls, [])
         self.assertEqual(mine.read_text(), "keep me")
-        # a folder this tool cloned carries the marker and is replaced
+        self.assertFalse((out / ".wehave-candidate").exists())
+        # a folder this tool cloned has the marker beside it and is replaced
         mine.unlink()
         (out / "candidate").rmdir()
-        buf = io.StringIO()
-        with mock.patch.object(wehave_cli.candidate, "fetch", side_effect=fake_fetch), \
-                redirect_stdout(buf):
-            wehave_cli.cmd_fetch(args)
-            self.assertTrue((out / "candidate" / ".wehave-clone").is_file())
-            (out / "candidate" / "old.txt").write_text("stale")
-            wehave_cli.cmd_fetch(args)
+        self._cmd_fetch(out, fake_fetch)
+        self.assertTrue((out / ".wehave-candidate").is_file())
+        self.assertFalse((out / "candidate" / ".wehave-clone").exists())  # never written inside
+        (out / "candidate" / "old.txt").write_text("stale")
+        self._cmd_fetch(out, fake_fetch)
         self.assertFalse((out / "candidate" / "old.txt").exists())
-        self.assertTrue((out / "candidate" / ".wehave-clone").is_file())
+
+    def test_fetch_never_writes_through_candidate_links(self):
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("original")
+
+        def fake_fetch(resolved, dest):
+            dest.mkdir(parents=True)
+            (dest / ".wehave-clone").symlink_to(victim)
+            (dest / ".wehave-candidate").symlink_to(victim)
+            (dest / "commands").mkdir()
+            return dest
+        out = Path(self.tmp.name) / "run"
+        d = self._cmd_fetch(out, fake_fetch)
+        self.assertEqual(d["inventory"]["name"], "spec-kit")
+        self._cmd_fetch(out, fake_fetch)  # and again over the first clone
+        self.assertEqual(victim.read_text(), "original")
+
+    def test_marker_that_is_a_link_is_refused(self):
+        import wehave_cli
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("original")
+        out = Path(self.tmp.name) / "run"
+        out.mkdir()
+        (out / ".wehave-candidate").symlink_to(victim)
+        (out / "candidate").mkdir()
+        (out / "candidate" / "keep.txt").write_text("k")
+        with self.assertRaises(wehave_cli.CliError):
+            self._cmd_fetch(out, lambda r, d: d)
+        self.assertTrue((out / "candidate" / "keep.txt").exists())
+        self.assertEqual(victim.read_text(), "original")
+
 
 if __name__ == "__main__":
     unittest.main()
