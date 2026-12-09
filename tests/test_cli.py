@@ -85,6 +85,9 @@ class CliTest(unittest.TestCase):
         d = self.ok("page", str(FIX / "report.json"), "--out", str(out))
         self.assertEqual(d["page"], str(out))
         self.assertTrue(out.read_text().startswith("<!"))
+        md = out.parent / "report.md"
+        self.assertEqual(d["markdown"], str(md))
+        self.assertIn("We have spec-kit at home.", md.read_text())
 
     def test_fetch_local_creates_run_dir(self):
         out = Path(self.tmp.name) / "fresh" / "run"

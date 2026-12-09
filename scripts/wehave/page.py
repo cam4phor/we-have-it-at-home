@@ -247,3 +247,96 @@ def render(report, out):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc, encoding="utf-8")
     return out
+
+
+def _m(v):
+    """Make user-supplied text safe in markdown: one line, no HTML, tables or code spans."""
+    t = " ".join(str(v if v is not None else "").split())
+    for ch in ("<", ">", "|", "`"):
+        t = t.replace(ch, "\\" + ch)
+    return re.sub(r"^(\s*)#", r"\1\\#", t)
+
+
+def render_md(report, out):
+    """Plain GitHub-flavoured markdown report. Never includes projects, snippets or first prompts."""
+    out = Path(out)
+    report = _hide_projects(report)
+    c = report.get("candidate") or {}
+    v = report.get("verdict") or {}
+    at_home = report.get("at_home") or []
+    h = report.get("history") or {}
+    ans = report.get("answers") or {}
+    adds = c.get("adds") or {}
+    name = c.get("name", "")
+    word = _verdict_word(v)
+    L = []
+
+    if at_home:
+        installed = ", ".join(a.get("name", "") for a in at_home)
+        L += [f"# We have {_m(name)} at home.", "", f"The {_m(name)} at home: {_m(installed)}", ""]
+    else:
+        L += [f"# {_m(word)}", ""]
+    link = str(c.get("link") or "")
+    if re.match(r"https?://[^\s<>()\[\]`|]+$", link):
+        L += [f"[{_m(name)}]({link})", ""]
+    elif link:
+        L += [_m(link), ""]
+
+    if at_home:
+        L += [f"**{_m(word)}**", ""]
+    L += [f"- {_m(r)}" for r in v.get("reasons") or []]
+    if v.get("kind") == "try" and v.get("check_on"):
+        L += ["", f"Check on {_m(v['check_on'])}."]
+    L.append("")
+
+    if at_home:
+        L += ["## You already have", ""]
+        for a in at_home:
+            L.append(f"- **{_m(a.get('name'))}** ({_m(a.get('source'))}): {_m(a.get('why_same'))}")
+        L.append("")
+
+    fired = h.get("skills_fired") or []
+    corr = h.get("corrections") or {}
+    L += ["## How you work", "",
+          f"- {_n(h.get('sessions', 0), 'session')}",
+          f"- {_n(h.get('days', 0), 'day of history', 'days of history')}",
+          f"- {len(fired)} skills used",
+          f"- {corr.get('total', 0)} corrections", ""]
+    if fired:
+        top = sorted((f for f in fired if isinstance(f, dict)),
+                     key=lambda f: (-_int(f.get("sessions")), -_int(f.get("count")), str(f.get("name"))))
+        L += [f"- `{str(s.get('name')).replace('`', '')}` {_m(_n(s.get('count'), 'time'))} in "
+              f"{_m(_n(s.get('sessions'), 'session'))}" for s in top[:5]] + [""]
+    if h.get("matched_moments"):
+        n = h["matched_moments"]
+        line = _n(n, "prompt")
+        if h.get("matched_sessions"):
+            line += " in " + _n(h["matched_sessions"], "session")
+        line += " matches" if str(n) == "1" else " match"
+        kws = [k for k in h.get("keywords") or [] if isinstance(k, str)]
+        line += (": " + ", ".join(kws)) if kws else " what this does."
+        L += [_m(line), ""]
+
+    L += ["## What it would add", "", _m(c.get("what_it_does")), "",
+          f"- {_n(adds.get('skills', 0), 'skill')}",
+          f"- {_n(adds.get('commands', 0), 'command')}",
+          f"- {_n(adds.get('hooks', 0), 'hook')}",
+          f"- {_n(adds.get('mcp_servers', 0), 'tool server')}",
+          f"- {adds.get('always_on_tokens', 0)} tokens in every session", ""]
+    L += [f"- `{str(s.get('path')).replace('`', '')}`: {_m(s.get('does'))}"
+          for s in c.get("scripts") or [] if isinstance(s, dict)]
+    if c.get("scripts"):
+        L.append("")
+
+    L += ["## Your answers", "",
+          f"- **Hope it fixes:** {_m(ans.get('fixes'))}",
+          f"- **Extra cost that is fine:** {_m(ans.get('cost_ok'))}",
+          f"- **Worked if:** {_m(ans.get('success_signal'))}", ""]
+
+    L += ["## Limits", ""]
+    if not h.get("enough_history"):
+        L += ["Not enough history yet; this verdict leans on your answers.", ""]
+    L += [f"- {_m(x)}" for x in _limits(report, h.get("days", 0))]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L) + "\n", encoding="utf-8")
+    return out

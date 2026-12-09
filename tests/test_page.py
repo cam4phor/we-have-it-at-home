@@ -198,5 +198,42 @@ class PageTests(unittest.TestCase):
         self.assertIn('<span class="num">1</span><span class="lab">day of history</span>', html)
 
 
+class MarkdownTests(unittest.TestCase):
+    def md(self, r):
+        with tempfile.TemporaryDirectory() as d:
+            return page.render_md(r, Path(d) / "report.md").read_text()
+
+    def test_headline_verdict_reasons_limits(self):
+        r = load()
+        t = self.md(r)
+        self.assertIn("We have spec-kit at home.", t)
+        self.assertIn("The spec-kit at home: superpowers", t)
+        for x in r["verdict"]["reasons"]:
+            self.assertIn(x.replace("<", "\\<").replace(">", "\\>").replace("|", "\\|"), t)
+        self.assertIn("Correlation, not proof.", t)
+        self.assertIn("Effects without a skill call are not seen.", t)
+        for h in ("You already have", "How you work", "What it would add", "Your answers", "Limits"):
+            self.assertIn(h, t)
+
+    def test_no_private_details(self):
+        r = load()
+        t = self.md(r)
+        h = r["history"]
+        for s in h["snippets"] + h["first_prompts"] + h["projects"]:
+            self.assertNotIn(s, t)
+        self.assertNotIn("Show details", t)
+
+    def test_escapes(self):
+        r = load()
+        r["verdict"]["reasons"] = ["# big <script>alert(1)</script> a|b `x`"]
+        t = self.md(r)
+        self.assertNotIn("<script>", t)
+        self.assertNotIn("a|b", t)
+        self.assertIn("\\<script\\>", t)
+        self.assertIn("a\\|b", t)
+        self.assertIn("\\`x\\`", t)
+        self.assertIn("\\# big", t)
+
+
 if __name__ == "__main__":
     unittest.main()

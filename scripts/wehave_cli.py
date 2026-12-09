@@ -118,7 +118,8 @@ def cmd_page(a):
         raise CliError("Couldn't read the report file.")
     out = Path(a.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
-    emit({"page": str(page.render(report, out))})
+    md = out.parent / "report.md"
+    emit({"page": str(page.render(report, out)), "markdown": str(page.render_md(report, md))})
 
 
 def build():

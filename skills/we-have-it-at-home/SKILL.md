@@ -145,7 +145,7 @@ Merge in the history file; don't retype it. The page hides snippets and project 
 python3 -I -c "import json,sys; d=sys.argv[1]; r=json.load(open(d+'/report-draft.json')); r['history']=json.load(open(d+'/history.json')); json.dump(r, open(d+'/report.json','w'), ensure_ascii=False, indent=1)" "<run_dir>"
 ```
 
-Then render and open it:
+Then render the page. The same step also writes `<run_dir>/report.md`, a plain markdown copy with no snippets, first prompts or project names, for a phone or Remote Control where the page can't be opened. Open the page:
 
 ```
 CLI page "<run_dir>/report.json" --out "<run_dir>/page.html"
@@ -153,7 +153,9 @@ open "<run_dir>/page.html"        # macOS
 xdg-open "<run_dir>/page.html"    # Linux
 ```
 
+Give the user the absolute path of `report.md` and show a short version in chat: the headline, the verdict, and the top 3 reasons. No private details in chat either.
+
 End in chat with the verdict in 3 lines:
 1. The headline. When `at_home` is not empty: `We have <candidate> at home. The <candidate> at home: <skill>.` Otherwise the verdict word (for example `Try for 14 days.`).
 2. The strongest reason, with its number or source.
-3. What to do next (for `try`: the check date and what to check; for `swap`: the skill to remove), and the page path.
+3. What to do next (for `try`: the check date and what to check; for `swap`: the skill to remove), and the page path and the `report.md` path.
