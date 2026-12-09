@@ -1,5 +1,6 @@
 """Render the result page: one self-contained HTML file, no external requests."""
 import copy
+import getpass
 import re
 from html import escape
 from pathlib import Path
@@ -97,6 +98,24 @@ def _limits(report, days):
     return fixed + extra
 
 
+_GENERIC_NAMES = frozenset("""code src app apps home life data dev work projects project repos repo
+test tests docs tmp temp web site api lib notes scripts tools main build design plan plans studio lab
+reels private desktop documents downloads""".split())
+
+
+def _user_name():
+    try:
+        return getpass.getuser().lower()
+    except Exception:
+        return ""
+
+
+def _hideable(name, user):
+    """False for generic or common-word folder names: replacing them would mangle ordinary text."""
+    n = name.strip().lower()
+    return len(n) >= 4 and n not in _GENERIC_NAMES and n != user
+
+
 def _hide_projects(report):
     """Copy of the report with project names replaced by "a project" in every visible free-text field.
 
@@ -105,8 +124,9 @@ def _hide_projects(report):
     """
     r = copy.deepcopy(report)
     cand = str((r.get("candidate") or {}).get("name", ""))
+    user = _user_name()
     names = [p for p in ((r.get("history") or {}).get("projects") or [])
-             if isinstance(p, str) and p.strip() and p != cand]
+             if isinstance(p, str) and p.strip() and p != cand and _hideable(p, user)]
     if not names:
         return r
     pat = re.compile(r"(?<![A-Za-z0-9_-])(?:"

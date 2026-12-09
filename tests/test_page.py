@@ -130,22 +130,39 @@ class PageTests(unittest.TestCase):
 
     def test_project_names_never_visible(self):
         r = load()
-        r["history"]["projects"] = ["acme-client", "zed", "spec-kit"]
-        r["verdict"]["reasons"] = ["Most acme-client sessions start with a plan.", "zed: no specs."]
+        r["history"]["projects"] = ["acme-client", "zedcorp", "spec-kit"]
+        r["verdict"]["reasons"] = ["Most acme-client sessions start with a plan.", "zedcorp: no specs."]
         r["at_home"][0]["why_same"] = "Used in acme-client for planning."
         r["candidate"]["what_it_does"] = "Plans work like acme-client does."
-        r["candidate"]["scripts"][0]["does"] = "Writes into zed."
+        r["candidate"]["scripts"][0]["does"] = "Writes into zedcorp."
         r["answers"]["fixes"] = "acme-client features start unclear."
-        r["limits"] = ["Seen mostly in zed."]
+        r["limits"] = ["Seen mostly in zedcorp."]
         html = build(r)
         vis = self.visible(html)
         self.assertNotIn("acme-client", vis)
-        self.assertNotRegex(vis, r"\bzed\b")
+        self.assertNotRegex(vis, r"\bzedcorp\b")
         self.assertIn("Most a project sessions start with a plan.", vis)
         self.assertIn("a project: no specs.", vis)
         self.assertIn("Seen mostly in a project.", vis)
         self.assertIn("We have spec-kit at home.", html)  # the candidate's own name is public
         self.assertIn("acme-client", html.split("<body", 1)[1])  # still in the hidden list
+
+    def test_generic_project_names_are_kept(self):
+        r = load()
+        r["history"]["projects"] = ["code", "life", "million-chat", "abc", "Code"]
+        r["verdict"]["reasons"] = ["Before Claude writes code.", "Real life, abc and million-chat."]
+        vis = self.visible(build(r))
+        self.assertIn("Before Claude writes code.", vis)
+        self.assertIn("Real life, abc and a project.", vis)
+
+    def test_home_folder_name_is_kept(self):
+        import getpass
+        from unittest import mock
+        r = load()
+        r["history"]["projects"] = ["chirag-vas"]
+        r["verdict"]["reasons"] = ["Hi chirag-vas."]
+        with mock.patch.object(getpass, "getuser", return_value="chirag-vas"):
+            self.assertIn("Hi chirag-vas.", self.visible(build(r)))
 
     def test_project_name_inside_a_word_is_kept(self):
         r = load()
