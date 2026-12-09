@@ -111,9 +111,12 @@ def _user_name():
 
 
 def _hideable(name, user):
-    """False for generic or common-word folder names: replacing them would mangle ordinary text."""
+    """Only distinctive names (has - _ . digit or inner capital) are hidden; plain words would mangle text."""
     n = name.strip().lower()
-    return len(n) >= 4 and n not in _GENERIC_NAMES and n != user
+    if len(n) < 4 or n in _GENERIC_NAMES or n == user:
+        return False
+    p = name.strip()
+    return bool(re.search(r"[-_.0-9]", p) or re.search(r"[A-Z]", p[1:]))
 
 
 def _hide_projects(report):

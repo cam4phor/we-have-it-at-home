@@ -130,17 +130,17 @@ class PageTests(unittest.TestCase):
 
     def test_project_names_never_visible(self):
         r = load()
-        r["history"]["projects"] = ["acme-client", "zedcorp", "spec-kit"]
-        r["verdict"]["reasons"] = ["Most acme-client sessions start with a plan.", "zedcorp: no specs."]
+        r["history"]["projects"] = ["acme-client", "zed-corp", "spec-kit"]
+        r["verdict"]["reasons"] = ["Most acme-client sessions start with a plan.", "zed-corp: no specs."]
         r["at_home"][0]["why_same"] = "Used in acme-client for planning."
         r["candidate"]["what_it_does"] = "Plans work like acme-client does."
-        r["candidate"]["scripts"][0]["does"] = "Writes into zedcorp."
+        r["candidate"]["scripts"][0]["does"] = "Writes into zed-corp."
         r["answers"]["fixes"] = "acme-client features start unclear."
-        r["limits"] = ["Seen mostly in zedcorp."]
+        r["limits"] = ["Seen mostly in zed-corp."]
         html = build(r)
         vis = self.visible(html)
         self.assertNotIn("acme-client", vis)
-        self.assertNotRegex(vis, r"\bzedcorp\b")
+        self.assertNotRegex(vis, r"zed-corp")
         self.assertIn("Most a project sessions start with a plan.", vis)
         self.assertIn("a project: no specs.", vis)
         self.assertIn("Seen mostly in a project.", vis)
@@ -149,11 +149,12 @@ class PageTests(unittest.TestCase):
 
     def test_generic_project_names_are_kept(self):
         r = load()
-        r["history"]["projects"] = ["code", "life", "million-chat", "abc", "Code"]
-        r["verdict"]["reasons"] = ["Before Claude writes code.", "Real life, abc and million-chat."]
+        r["history"]["projects"] = ["code", "life", "million-chat", "abc", "Code", "reviews", "MyApp"]
+        r["verdict"]["reasons"] = ["Before Claude writes code.", "Real life, abc and million-chat.", "Reviews of MyApp."]
         vis = self.visible(build(r))
         self.assertIn("Before Claude writes code.", vis)
         self.assertIn("Real life, abc and a project.", vis)
+        self.assertIn("Reviews of a project.", vis)
 
     def test_home_folder_name_is_kept(self):
         import getpass
