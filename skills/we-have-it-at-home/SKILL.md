@@ -73,13 +73,14 @@ CLI installed > "<run_dir>/installed.json"
 CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json" > "<run_dir>/history.json"
 ```
 
-If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days` (from the first log to today), `projects`, `skills_fired`, `never_fired`, `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets`, `first_prompts`, `enough_history`.
+If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days` (from the first log to today), `projects`, `skills_fired`, `never_fired`, `agents_used`, `plugins_used`, `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets`, `first_prompts`, `enough_history`.
 
 A keyword matches at the start of a word in any case, so `plan` also finds "Planning" but not "explanation".
 
 What to look for:
 - `matched_moments`, `matched_sessions` and `snippets`: does the problem the candidate solves come up in this user's work, and in how many sessions?
 - `skills_fired`: which installed skills they actually use for this kind of work. It counts Skill tool calls and skills the user typed as `/name` (`slash` says how many of those).
+- `plugins_used` (skills and agents, by plugin) and `agents_used` (plugin agents run as `<plugin>:<agent>`): check `plugins_used` before saying a plugin never ran. `never_fired` lists skills only. A plugin is "never used" only if it is absent from `plugins_used`.
 - `corrections.near_skill`: corrections right after a skill ran (a hint, not proof).
 - `first_prompts`: the kinds of work they start sessions with.
 

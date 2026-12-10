@@ -30,6 +30,13 @@ def tool_call(name, tool_id, msg_id):
                 {"type": "tool_use", "id": tool_id, "name": name, "input": {}}]}}
 
 
+def agent_call(tool, subagent, tool_id, sidechain=False, ts="2026-12-03T09:00:00.000Z"):
+    return {"type": "assistant", "isSidechain": sidechain, "timestamp": ts,
+            "message": {"id": "m" + tool_id, "content": [
+                {"type": "tool_use", "id": tool_id, "name": tool,
+                 "input": {"subagent_type": subagent, "prompt": "do it"}}]}}
+
+
 class HistoryTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -294,3 +301,29 @@ class HistoryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_agents_used_and_plugins_used(self):
+        self.write("s1.jsonl", [agent_call("Agent", "egm:egm-design", "a1"),
+                                agent_call("Agent", "egm:egm-design", "a2"),
+                                agent_call("Agent", "general-purpose", "a3")])
+        s = self.run_summary()
+        self.assertEqual(s["agents_used"], {"egm:egm-design": {"count": 2, "sessions": 1,
+                                                                "last": "2026-12-03"}})
+        self.assertEqual(s["plugins_used"]["egm"],
+                         {"sessions": 1, "last": "2026-12-03", "via": ["agents"]})
+
+    def test_sidechain_agent_not_counted(self):
+        self.write("s1.jsonl", [agent_call("Agent", "egm:egm-design", "a1", sidechain=True)])
+        s = self.run_summary()
+        self.assertEqual(s["agents_used"], {})
+        self.assertEqual(s["plugins_used"], {})
+
+    def test_task_counts_like_agent(self):
+        self.write("s1.jsonl", [agent_call("Task", "egm:egm-design", "a1")])
+        self.assertEqual(self.run_summary()["agents_used"]["egm:egm-design"]["count"], 1)
+
+    def test_plugins_used_merges_skills_and_agents(self):
+        self.write("s1.jsonl", [skill_call("egm:foo", "t1", "m1", ts="2026-12-05T10:00:00.000Z")])
+        self.write("s2.jsonl", [agent_call("Agent", "egm:egm-design", "a1")])
+        e = self.run_summary()["plugins_used"]["egm"]
+        self.assertEqual(e, {"sessions": 2, "last": "2026-12-05", "via": ["skills", "agents"]})

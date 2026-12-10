@@ -127,6 +127,10 @@ def _read_session(path):
                         skill = (b.get("input") or {}).get("skill")
                         if isinstance(skill, str) and skill:
                             out["events"].append(("skill", skill, ts))
+                    elif name in ("Agent", "Task"):
+                        sub = (b.get("input") or {}).get("subagent_type")
+                        if isinstance(sub, str) and ":" in sub:
+                            out["events"].append(("agent", sub, ts))
     return out
 
 
@@ -184,6 +188,7 @@ def summarize(projects_dir, keywords, installed_names, now):
     stamps = []
     projects = set()
     fired = {}
+    agents = {}
     tool_counts = {}
     corr_total = 0
     near = {}
@@ -210,6 +215,13 @@ def summarize(projects_dir, keywords, installed_names, now):
         last_skill, remaining = None, 0
         firsts = []
         for kind, value, ts in facts["events"]:
+            if kind == "agent":
+                d = agents.setdefault(value, {"count": 0, "sess": set(), "last": ""})
+                d["count"] += 1
+                d["sess"].add(str(path))
+                if isinstance(ts, str) and ts[:10] > d["last"]:
+                    d["last"] = ts[:10]
+                continue
             slash = None if kind == "skill" else _slash_skill(value, slash_names)
             if kind == "skill" or slash:
                 name = slash or value
@@ -262,6 +274,20 @@ def summarize(projects_dir, keywords, installed_names, now):
           "slash": d["slash"]}
          for n, d in fired.items()),
         key=lambda x: (-x["count"], x["name"]))
+    agents_used = {n: {"count": d["count"], "sessions": len(d["sess"]), "last": d["last"]}
+                   for n, d in sorted(agents.items())}
+    plug = {}
+    for via, src in (("skills", fired), ("agents", agents)):
+        for n, d in src.items():
+            if ":" not in n:
+                continue
+            e = plug.setdefault(n.split(":", 1)[0], {"sess": set(), "last": "", "via": []})
+            e["sess"] |= d["sess"]
+            e["last"] = max(e["last"], d["last"])
+            if via not in e["via"]:
+                e["via"].append(via)
+    plugins_used = {n: {"sessions": len(e["sess"]), "last": e["last"], "via": e["via"]}
+                    for n, e in sorted(plug.items())}
     keys = set()
     for n in fired:
         keys.add(n)
@@ -281,6 +307,8 @@ def summarize(projects_dir, keywords, installed_names, now):
         "projects": sorted(projects),
         "skills_fired": skills_fired,
         "never_fired": never,
+        "agents_used": agents_used,
+        "plugins_used": plugins_used,
         "tool_mix": [[n, c] for n, c in
                      sorted(tool_counts.items(), key=lambda x: (-x[1], x[0]))[:10]],
         "corrections": {"total": corr_total, "near_skill": near},
