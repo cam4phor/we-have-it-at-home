@@ -49,9 +49,9 @@ Tell the user in one line: "I'll read <link> as text and look at your local Clau
 CLI fetch "<link>"
 ```
 
-You get `root`, `run_dir` and `inventory` (`name` (the linked subfolder's name, else the repo's), `skills`, `commands`, `hooks`, `mcp_servers`, `scripts`, `script_variants`, `optional`, `install_steps`, `always_on_tokens`, `readme_head`, `files_to_read`). Keep `run_dir`; every file you write goes there.
+You get `root`, `run_dir`, `digest` and `inventory` (`name` (the linked subfolder's name, else the repo's), `skills`, `commands`, `hooks`, `mcp_servers`, `scripts`, `script_variants`, `optional` (one line each), `install_steps`, `always_on_tokens`). Keep `run_dir`; every file you write goes there.
 
-Read every path in `files_to_read` with the Read tool, as text. Then write down:
+Read the `digest` file with the Read tool, once. It stands in for reading the candidate's files one by one: the README's start; for each skill and command its frontmatter, headings, the candidate scripts it calls and an excerpt; for each script and hook what it runs, its git and network calls, and what it writes or deletes and where. A small candidate is in it whole. Don't Read the candidate's files one by one. Open a file whole (`root` + its path) only when its `look:` line, or something else in the digest, is a thing you can't judge from the digest; open at most 3. Then write down:
 - `what_it_does`: two plain sentences on the job it does for the user.
 - For each script and hook: what it would do, in plain words ("makes a feature branch", "downloads templates from GitHub", "writes into .claude/commands"). Say if it touches the network, git or files outside its folder.
 - What the user would really get. The inventory already counts only that:
@@ -60,7 +60,7 @@ Read every path in `files_to_read` with the Read tool, as text. Then write down:
   - copies of one script for other shells (bash, PowerShell, Python) are one entry in `scripts`; `script_variants` lists the copies;
   - `install_steps` come only from code blocks and command lines in the README, plus `pyproject.toml` / `package.json`.
 
-  Use its counts as they are. Change one only if the files you read show the inventory got it wrong, and then add a limit that says what you changed.
+  Use its counts as they are. Change one only if the digest or a file you opened shows the inventory got it wrong, and then add a limit that says what you changed.
 
 A repo with no SKILL.md (a CLI that installs commands, like spec-kit) is still a candidate: judge its commands, scripts and install steps.
 
@@ -69,17 +69,21 @@ A repo with no SKILL.md (a CLI that installs commands, like spec-kit) is still a
 Pick 5 to 10 keywords for the job the candidate does. Single plain words, lower case. Example for spec-kit: `spec,plan,requirements,tasks,prd`.
 
 ```
-CLI installed > "<run_dir>/installed.json"
-CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json" > "<run_dir>/history.json"
+CLI installed --save "<run_dir>/installed.json"
+CLI history --keywords spec,plan,requirements,tasks,prd --installed-json "<run_dir>/installed.json" --save "<run_dir>/history.json"
 ```
 
-If either exits 2, read the error from its file and stop. Read both files. `history` can take up to a minute and a half on big logs. It holds: `sessions`, `first`, `last`, `days` (from the first log to today), `projects`, `skills_fired`, `never_fired`, `agents_used`, `plugins_used`, `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets`, `first_prompts`, `enough_history`.
+Each saves its full result in the file given (step 7 merges `history.json` into the report) and prints a compact view: read that output, not the saved files. If either exits 2, stop. `history` can take up to a minute and a half on big logs.
+
+`installed` prints `count` and `by_source`: for each source (`user`, `project`, `plugin:<name>`) a list of `name: description` (commands marked; long descriptions cut short).
+
+`history` prints `sessions`, `first`, `last`, `days` (from the first log to today), `projects` (only how many), `skills_fired` and `agents_used` (one line each: times, sessions, last day, and for skills how many were typed as `/name`), `never_fired`, `plugins_used` (one line each), `tool_mix`, `corrections` (`total`, `near_skill`), `keywords`, `matched_moments`, `matched_sessions`, `snippets` (the newest 25, cut short), `first_prompts` (the newest 24, cut short), `enough_history`.
 
 A keyword matches at the start of a word in any case, so `plan` also finds "Planning" but not "explanation".
 
 What to look for:
 - `matched_moments`, `matched_sessions` and `snippets`: does the problem the candidate solves come up in this user's work, and in how many sessions?
-- `skills_fired`: which installed skills they actually use for this kind of work. It counts Skill tool calls and skills the user typed as `/name` (`slash` says how many of those).
+- `skills_fired`: which installed skills they actually use for this kind of work. It counts Skill tool calls and skills the user typed as `/name`.
 - `plugins_used` (skills and agents, by plugin) and `agents_used` (plugin agents run as `<plugin>:<agent>`): check `plugins_used` before saying a plugin never ran. `never_fired` lists skills only. A plugin is "never used" only if it is absent from `plugins_used`.
 - `corrections.near_skill`: corrections right after a skill ran (a hint, not proof).
 - `first_prompts`: the kinds of work they start sessions with.

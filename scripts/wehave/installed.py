@@ -23,6 +23,18 @@ def read_frontmatter(path: Path) -> dict:
             lines = [first] + [f.readline(_FM_MAX_LINE) for _ in range(_FM_MAX_LINES)]
     except OSError:
         return {}
+    return parse_frontmatter(lines)
+
+
+def frontmatter_from_text(text: str) -> dict:
+    """read_frontmatter for text already in memory: same rules, same 60-line limit."""
+    lines = text.splitlines(keepends=True)[:_FM_MAX_LINES + 1]
+    if lines:
+        lines[0] = lines[0].lstrip("\ufeff")
+    return parse_frontmatter(lines)
+
+
+def parse_frontmatter(lines: list) -> dict:
     lines = [ln.rstrip("\r\n") for ln in lines if ln]
     if not lines or lines[0].strip() != "---":
         return {}
@@ -134,3 +146,24 @@ def installed_skills(claude_home: Path, project_dir: Path | None) -> list:
         out += list(_skills_in(root, plugin + ":", "plugin:" + plugin))
         out += list(_commands_in(root, plugin + ":", "plugin:" + plugin))
     return out
+
+
+_BRIEF_DESC = 400
+_BRIEF_MIN = 120
+_BRIEF_BUDGET = 26000  # keeps the printed view under Claude Code's 30,000-character Bash output cap
+
+
+def brief(entries: list) -> dict:
+    """Compact view for the model: names and descriptions grouped by source, no paths.
+
+    Descriptions are cut at 400 characters (the start says what a skill is for), and shorter
+    when there are so many skills that the view would not fit in one command's output."""
+    cap = max(_BRIEF_MIN, min(_BRIEF_DESC, _BRIEF_BUDGET // max(1, len(entries)) - 30))
+    groups: dict = {}
+    for e in entries:
+        d = " ".join(str(e.get("description", "")).split())
+        if len(d) > cap:
+            d = d[:cap - 1].rstrip() + "…"
+        label = e.get("name", "") + (" (command)" if e.get("kind") == "command" else "")
+        groups.setdefault(e.get("source", ""), []).append(f"{label}: {d}" if d else label)
+    return {"count": len(entries), "by_source": groups}

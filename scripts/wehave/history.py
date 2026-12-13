@@ -331,3 +331,48 @@ def summarize(projects_dir, keywords, installed_names, now):
         "first_prompts": first_prompts,
         "enough_history": sessions >= 10 and days >= 7,
     }
+
+
+_BRIEF_SNIPPETS = 25
+_BRIEF_SNIPPET_CHARS = 160
+_BRIEF_PROMPTS = 24
+_BRIEF_PROMPT_CHARS = 120
+
+
+def _cut(text, n):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "\u2026"
+
+
+def brief(h: dict) -> dict:
+    """Compact view of a summarize() result for the model to read.
+
+    Same numbers; one line per skill, agent and plugin; project names left out (only their
+    count); the newest 25 snippets and 24 first prompts, each cut short. The full result is
+    what goes into report.json."""
+    def used(n, d):
+        line = f"{n}: {d.get('count', 0)} times in {d.get('sessions', 0)} sessions, last {d.get('last') or '?'}"
+        return line + (f", {d['slash']} typed" if d.get("slash") else "")
+
+    return {
+        "sessions": h.get("sessions"),
+        "first": h.get("first"),
+        "last": h.get("last"),
+        "days": h.get("days"),
+        "enough_history": h.get("enough_history"),
+        "projects": len(h.get("projects") or []),
+        "skills_fired": [used(s.get("name"), s) for s in h.get("skills_fired") or []],
+        "never_fired": h.get("never_fired") or [],
+        "agents_used": [used(n, d) for n, d in (h.get("agents_used") or {}).items()],
+        "plugins_used": [f"{n}: {d.get('sessions', 0)} sessions, last {d.get('last') or '?'}, via "
+                         + "+".join(d.get("via") or [])
+                         for n, d in (h.get("plugins_used") or {}).items()],
+        "tool_mix": h.get("tool_mix") or [],
+        "corrections": h.get("corrections") or {},
+        "keywords": h.get("keywords") or [],
+        "matched_moments": h.get("matched_moments"),
+        "matched_sessions": h.get("matched_sessions"),
+        "snippets": [_cut(x, _BRIEF_SNIPPET_CHARS) for x in (h.get("snippets") or [])[:_BRIEF_SNIPPETS]],
+        "first_prompts": [_cut(x, _BRIEF_PROMPT_CHARS)
+                          for x in (h.get("first_prompts") or [])[:_BRIEF_PROMPTS]],
+    }

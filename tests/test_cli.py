@@ -35,6 +35,68 @@ class CliTest(unittest.TestCase):
         self.assertIn("inventory", d)
         self.assertEqual(d["run_dir"], str(out))
 
+    def test_fetch_writes_digest_and_full_inventory(self):
+        out = Path(self.tmp.name) / "run"
+        d = self.ok("fetch", str(FIX / "candidate_cli"), "--out", str(out))
+        self.assertEqual(d["digest"], str(out / "digest.md"))
+        self.assertIn("## templates/commands/plan.md", (out / "digest.md").read_text())
+        full = json.loads((out / "inventory.json").read_text())
+        self.assertIn("readme_head", full)
+        self.assertIn("files_to_read", full)
+        self.assertNotIn("readme_head", d["inventory"])
+        self.assertNotIn("files_to_read", d["inventory"])
+        self.assertEqual(d["inventory"]["commands"], full["commands"])
+        self.assertEqual(d["inventory"]["always_on_tokens"], full["always_on_tokens"])
+
+    def test_fetch_optional_is_one_line_each(self):
+        src = Path(self.tmp.name) / "cand"
+        (src / "extensions" / "git" / "commands").mkdir(parents=True)
+        (src / "extensions" / "git" / "commands" / "branch.md").write_text(
+            "---\ndescription: make a branch\n---\nx\n")
+        d = self.ok("fetch", str(src), "--out", str(Path(self.tmp.name) / "run"))
+        self.assertEqual(d["inventory"]["optional"], ["command branch (extensions/git/commands)"])
+
+    def test_fetch_full_is_the_old_output(self):
+        out = Path(self.tmp.name) / "run"
+        d = self.ok("fetch", str(FIX / "candidate_cli"), "--out", str(out), "--full")
+        self.assertIn("files_to_read", d["inventory"])
+        self.assertNotIn("digest", d)
+        self.assertFalse((out / "digest.md").exists())
+
+    def test_fetch_refuses_digest_link(self):
+        out = Path(self.tmp.name) / "run"
+        out.mkdir()
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("original")
+        (out / "digest.md").symlink_to(victim)
+        p = self.run_cli("fetch", str(FIX / "candidate_cli"), "--out", str(out))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("error", json.loads(p.stdout))
+        self.assertEqual(victim.read_text(), "original")
+
+    def test_installed_save_prints_brief(self):
+        sk = self.home / ".claude" / "skills" / "demo"
+        sk.mkdir(parents=True)
+        (sk / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\nbody\n")
+        save = Path(self.tmp.name) / "installed.json"
+        d = self.ok("installed", "--save", str(save))
+        self.assertEqual(d, {"count": 1, "by_source": {"user": ["demo: d"]}, "saved": str(save)})
+        self.assertEqual(json.loads(save.read_text())["installed"][0]["name"], "demo")
+        h = self.ok("history", "--keywords", "spec", "--projects", str(self.projects()),
+                    "--installed-json", str(save), "--save", str(Path(self.tmp.name) / "h.json"))
+        self.assertEqual(h["never_fired"], ["demo"])
+
+    def test_history_save_prints_brief(self):
+        save = Path(self.tmp.name) / "history.json"
+        d = self.ok("history", "--keywords", "spec,plan", "--projects", str(self.projects()),
+                    "--save", str(save))
+        full = json.loads(save.read_text())
+        self.assertEqual(full["projects"], ["app"])
+        self.assertEqual(d["projects"], 1)
+        self.assertEqual(d["sessions"], full["sessions"])
+        self.assertEqual(d["matched_sessions"], full["matched_sessions"])
+        self.assertEqual(d["saved"], str(save))
+
     def test_fetch_default_run_dir_under_home(self):
         d = self.ok("fetch", str(FIX / "candidate_cli"))
         self.assertTrue(d["run_dir"].startswith(str(self.home / ".claude" / "we-have-it-at-home")))
@@ -136,7 +198,7 @@ class CliTest(unittest.TestCase):
     @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system python")
     def test_modules_import_on_system_python(self):
         code = ("import sys; sys.path.insert(0, %r); "
-                "import wehave.installed, wehave.candidate, wehave.history, wehave.page, wehave.scrub"
+                "import wehave.installed, wehave.candidate, wehave.digest, wehave.history, wehave.page, wehave.scrub"
                 % str(ROOT / "scripts"))
         p = subprocess.run(["/usr/bin/python3", "-I", "-c", code], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)

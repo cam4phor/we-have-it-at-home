@@ -15,7 +15,7 @@ from pathlib import Path
 # python3 -I leaves the script folder off sys.path, so add it explicitly.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from wehave import candidate, history, installed, page
+from wehave import candidate, digest, history, installed, page
 
 
 class CliError(Exception):
@@ -56,6 +56,26 @@ def _write_mark(mark: Path):
         f.write("The candidate/ folder here was cloned by we-have-it-at-home; safe to delete.\n")
 
 
+def _write(path: Path, text: str):
+    """Write a run file; never through a link left in its place."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags, 0o644)
+    except OSError:
+        raise CliError(f"Couldn't write {path}; pick another folder.") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _brief_inventory(inv: dict) -> dict:
+    """The inventory without what the digest already holds (README head, files to read), and
+    optional extras as one short line each."""
+    out = {k: v for k, v in inv.items() if k not in ("readme_head", "files_to_read", "optional")}
+    out["optional"] = [f"{o.get('kind')} {o.get('name')} ({o.get('path', '').rsplit('/', 1)[0]})"
+                       for o in inv.get("optional") or []]
+    return out
+
+
 def cmd_fetch(a):
     try:
         resolved = candidate.resolve_link(a.link)
@@ -87,14 +107,27 @@ def cmd_fetch(a):
             inv["name"] = Path(root).resolve().name
         else:
             inv["name"] = resolved["name"]
-        emit({"root": str(root), "run_dir": str(out), "inventory": inv})
+        if getattr(a, "full", False):
+            emit({"root": str(root), "run_dir": str(out), "inventory": inv})
+            return
+        dig = out / "digest.md"
+        _write(dig, digest.build(root, inv))
+        _write(out / "inventory.json", json.dumps(inv, ensure_ascii=False, indent=1))
+        emit({"root": str(root), "run_dir": str(out), "digest": str(dig),
+              "inventory": _brief_inventory(inv)})
     except ValueError as e:
         raise CliError(str(e))
 
 
 def cmd_installed(a):
     project = Path(a.project).expanduser() if a.project else Path.cwd()
-    emit({"installed": installed.installed_skills(_home(), project)})
+    found = installed.installed_skills(_home(), project)
+    if not getattr(a, "save", None):
+        emit({"installed": found})
+        return
+    save = Path(a.save).expanduser()
+    _write(save, json.dumps({"installed": found}, ensure_ascii=False))
+    emit(dict(installed.brief(found), saved=str(save)))
 
 
 def cmd_history(a):
@@ -108,7 +141,13 @@ def cmd_history(a):
         names = [s["name"] for s in installed.installed_skills(_home(), Path.cwd())]
     projects = Path(a.projects).expanduser() if a.projects else _home() / "projects"
     keywords = [k.strip() for k in a.keywords.split(",") if k.strip()]
-    emit(history.summarize(projects, keywords, names, datetime.now(timezone.utc)))
+    h = history.summarize(projects, keywords, names, datetime.now(timezone.utc))
+    if not getattr(a, "save", None):
+        emit(h)
+        return
+    save = Path(a.save).expanduser()
+    _write(save, json.dumps(h, ensure_ascii=False))
+    emit(dict(history.brief(h), saved=str(save)))
 
 
 def cmd_overview(a):
@@ -148,14 +187,18 @@ def build():
     f = sub.add_parser("fetch")
     f.add_argument("link")
     f.add_argument("--out")
+    f.add_argument("--full", action="store_true",
+                   help="print the whole inventory and write no digest (the v1 output)")
     f.set_defaults(fn=cmd_fetch)
     i = sub.add_parser("installed")
     i.add_argument("--project")
+    i.add_argument("--save", help="write the full list here; print a compact view")
     i.set_defaults(fn=cmd_installed)
     h = sub.add_parser("history")
     h.add_argument("--keywords", required=True)
     h.add_argument("--projects")
     h.add_argument("--installed-json")
+    h.add_argument("--save", help="write the full summary here; print a compact view")
     h.set_defaults(fn=cmd_history)
     o = sub.add_parser("overview")
     o.add_argument("--projects")
