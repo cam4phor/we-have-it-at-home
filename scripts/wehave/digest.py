@@ -102,7 +102,10 @@ _INJECT = re.compile(
 
 
 def _read(path: Path) -> str:
+    """Up to 512 KB of a regular file (never a link, a pipe or a device), else ""."""
     try:
+        if path.is_symlink() or not path.is_file():
+            return ""
         with open(path, "rb") as f:
             raw = f.read(_MAX_FILE + 1)
     except OSError:

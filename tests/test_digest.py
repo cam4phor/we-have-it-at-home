@@ -194,6 +194,15 @@ class BuildTests(unittest.TestCase):
         d = digest.build(self.root, candidate.inventory(self.root))
         self.assertIn("- hook SessionStart [*]: command bash ${CLAUDE_PLUGIN_ROOT}/x.sh", d)
 
+    def test_reads_only_regular_files(self):
+        import os
+        self.write("skills/s/SKILL.md", "---\nname: s\ndescription: d\n---\nbody\n")
+        os.mkfifo(self.root / "pipe.sh")
+        (self.root / "link.md").symlink_to(self.root / "skills" / "s" / "SKILL.md")
+        self.assertEqual(digest._read(self.root / "pipe.sh"), "")  # would block if opened
+        self.assertEqual(digest._read(self.root / "link.md"), "")
+        self.assertIn("body", digest._read(self.root / "skills" / "s" / "SKILL.md"))
+
     def test_fence_outlasts_backticks_in_whole_file(self):
         self.write("skills/s/SKILL.md", "---\nname: s\ndescription: d\n---\n````md\n```\n````\n")
         d = digest.build(self.root, candidate.inventory(self.root))
