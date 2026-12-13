@@ -34,3 +34,7 @@ Everything runs locally with the Python standard library. Nothing is installed o
 ## Licence
 
 MIT, see `LICENSE`.
+
+## Contributing
+
+Run `git config core.hooksPath .githooks` to turn on the pre-commit check that blocks private paths and emails.

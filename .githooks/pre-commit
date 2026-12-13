@@ -1,0 +1,36 @@
+#!/bin/sh
+# Blocks private data in staged additions: absolute home paths and the
+# committer's email (read from git config at runtime, never stored here).
+# Enable with: git config core.hooksPath .githooks
+#
+# Allowed on purpose: the placeholder ~/ and fake test users.
+# Fake users used in tests/ (exact names): x
+# Code that builds a path from a variable (e.g. /Users/{name}/) does not match,
+# because only plain names [A-Za-z0-9_.-] count as a real user.
+
+email=$(git config user.email 2>/dev/null)
+allowed='x'
+
+git diff --cached -U0 --no-color --diff-filter=ACMR | awk -v email="$email" -v allowed="$allowed" '
+  BEGIN { n = split(allowed, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1; bad = 0; lemail = tolower(email) }
+  /^\+\+\+ / { file = substr($0, 7); next }
+  /^@@ / { match($0, /\+[0-9]+/); line = substr($0, RSTART + 1, RLENGTH - 1) + 0; next }
+  /^\+/ {
+    text = substr($0, 2); rest = text; hit = ""
+    while (match(rest, /\/(Users|home)\/[A-Za-z0-9_.-]+\//)) {
+      seg = substr(rest, RSTART, RLENGTH); split(seg, p, "/")
+      if (!(p[3] in ok)) { hit = "private path " seg; break }
+      rest = substr(rest, RSTART + RLENGTH)
+    }
+    if (hit == "" && lemail != "" && index(tolower(text), lemail) > 0) hit = "committer email"
+    if (hit != "") { printf "pre-commit: %s in %s:%d\n", hit, file, line > "/dev/stderr"; bad = 1 }
+    line++
+  }
+  END { exit bad }
+'
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "pre-commit: commit blocked. Use ~/ instead of absolute home paths, and remove the email." >&2
+  exit 1
+fi
+exit 0
