@@ -111,6 +111,26 @@ def cmd_history(a):
     emit(history.summarize(projects, keywords, names, datetime.now(timezone.utc)))
 
 
+def cmd_overview(a):
+    """Compact first look with no link: installed vs never run. No private text."""
+    inst = installed.installed_skills(_home(), Path.cwd())
+    names = [s["name"] for s in inst]
+    projects = Path(a.projects).expanduser() if a.projects else _home() / "projects"
+    h = history.summarize(projects, [], names, datetime.now(timezone.utc))
+    never = set(h["never_fired"])
+    never_list = [s for s in inst if s["name"] in never]
+    never_list.sort(key=lambda s: -(s.get("always_on_tokens") or 0))
+    emit({
+        "installed": len(inst),
+        "never_run": len(never_list),
+        "never_run_names": [s["name"] for s in never_list][:15],
+        "never_run_always_on_tokens": sum(s.get("always_on_tokens") or 0 for s in never_list),
+        "sessions": h["sessions"],
+        "days": h["days"],
+        "enough_history": h["enough_history"],
+    })
+
+
 def cmd_page(a):
     try:
         report = json.loads(Path(a.report).expanduser().read_text())
@@ -137,6 +157,9 @@ def build():
     h.add_argument("--projects")
     h.add_argument("--installed-json")
     h.set_defaults(fn=cmd_history)
+    o = sub.add_parser("overview")
+    o.add_argument("--projects")
+    o.set_defaults(fn=cmd_overview)
     g = sub.add_parser("page")
     g.add_argument("report")
     g.add_argument("--out", required=True)

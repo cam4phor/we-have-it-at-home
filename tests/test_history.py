@@ -67,6 +67,22 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(s["projects"], ["app"])
         self.assertNotIn("sub prompt", s["first_prompts"])
 
+    def test_file_with_no_prompt_is_not_a_session(self):
+        # Claude Code leaves stub logs (opened, resumed or bridged, nothing typed).
+        self.write("s1.jsonl", [user("real work", ts="2026-12-01T10:00:00.000Z")])
+        self.write("stub.jsonl", [
+            {"type": "last-prompt", "leafUuid": "u1"},
+            {"type": "permission-mode"},
+            {"type": "attachment", "isSidechain": False,
+             "timestamp": "2026-12-02T10:00:00.000Z"}])
+        self.write("wrappers.jsonl", [
+            user("<command-name>/clear</command-name>", ts="2026-12-03T10:00:00.000Z")])
+        self.write("empty.jsonl", [])
+        s = self.run_summary()
+        self.assertEqual(s["sessions"], 1)
+        self.assertEqual(s["first"], "2026-12-01")
+        self.assertEqual(s["last"], "2026-12-01")
+
     def test_skills_fired_and_never_fired(self):
         self.write("s1.jsonl", [
             skill_call("superpowers:brainstorming", "t1", "m1"),

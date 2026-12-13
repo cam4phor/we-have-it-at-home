@@ -177,6 +177,16 @@ def _slash_skill(text, slash_names):
     return slash_names.get(m.group(1)) if m else None
 
 
+def _has_real_turn(events, slash_names):
+    """True if the user typed a prompt (not only wrappers) or a skill or agent ran."""
+    for kind, value, _ in events:
+        if kind != "prompt":
+            return True
+        if _slash_skill(value, slash_names) or not value.lstrip().startswith(_SKIP_PREFIXES):
+            return True
+    return False
+
+
 def summarize(projects_dir, keywords, installed_names, now):
     """`now` (a datetime or date) ends the history span: `days` runs from the first log to now."""
     projects_dir = Path(projects_dir)
@@ -202,8 +212,10 @@ def summarize(projects_dir, keywords, installed_names, now):
                 files.extend(sorted(p for p in proj.glob("*.jsonl") if p.is_file()))
 
     for path in files:
-        sessions += 1
         facts = _read_session(path)
+        if not _has_real_turn(facts["events"], slash_names):
+            continue  # a stub log (opened, resumed or bridged, nothing typed) is not a session
+        sessions += 1
         stamps.extend(facts["stamps"])
         for c in facts["cwds"]:
             base = c.rstrip("/").rsplit("/", 1)[-1]

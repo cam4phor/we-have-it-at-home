@@ -11,11 +11,9 @@ Python 3.10 or newer, and git (to download the link you check). Claude Code runs
 ## Install
 
 ```
-/plugin marketplace add <owner>/we-have-it-at-home
+/plugin marketplace add cam4phor/we-have-it-at-home
 /plugin install we-have-it-at-home@we-have-it-at-home
 ```
-
-`<owner>` is a placeholder for the GitHub account that hosts this repo.
 
 ## Use
 
@@ -25,8 +23,14 @@ Python 3.10 or newer, and git (to download the link you check). Claude Code runs
 
 Example: `/we-have-it-at-home https://github.com/github/spec-kit`. Also takes `owner/repo`, GitHub `tree/...` and `blob/...` links, or a local folder.
 
+Run it with no link to see how many of your installed skills never ran, and how many tokens they add to every session.
+
 Depending on your Claude Code version, the command may show namespaced as `/we-have-it-at-home:we-have-it-at-home` (to be confirmed).
 
 ## Privacy
 
 Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow download of the link you give (`git clone`, or `git fetch` for a link to a commit), and nothing from it is run. Results (`page.html`, `report.md`) are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details", and swaps any project name in the visible text for "a project". The hidden details are still inside `page.html`, so share a screenshot of the page, not the file.
+
+## Licence
+
+MIT, see `LICENSE`.

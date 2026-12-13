@@ -80,6 +80,27 @@ class CliTest(unittest.TestCase):
         d = self.ok("installed")
         self.assertIn("demo", [s["name"] for s in d["installed"]])
 
+    def test_overview_counts_never_run(self):
+        for name in ("demo", "used"):
+            sk = self.home / ".claude" / "skills" / name
+            sk.mkdir(parents=True)
+            (sk / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\nbody\n")
+        proj = Path(self.tmp.name) / "projects" / "-Users-x-app"
+        proj.mkdir(parents=True)
+        recs = [{"type": "user", "isSidechain": False, "timestamp": "2026-12-01T10:00:00.000Z",
+                 "cwd": "/Users/x/app", "message": {"role": "user", "content": "fix it"}},
+                {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-01T10:00:01.000Z",
+                 "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1",
+                                                      "name": "Skill", "input": {"skill": "used"}}]}}]
+        (proj / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+        d = self.ok("overview", "--projects", str(proj.parent))
+        self.assertEqual(d["installed"], 2)
+        self.assertEqual(d["never_run"], 1)
+        self.assertEqual(d["never_run_names"], ["demo"])
+        self.assertEqual(d["sessions"], 1)
+        self.assertIn("never_run_always_on_tokens", d)
+        self.assertNotIn("first_prompts", d)  # compact: no private text
+
     def test_page(self):
         out = Path(self.tmp.name) / "p" / "page.html"
         d = self.ok("page", str(FIX / "report.json"), "--out", str(out))

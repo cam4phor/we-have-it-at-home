@@ -8,7 +8,7 @@ argument-hint: <github link>
 
 Decide whether the user needs a skill, plugin or skills repo, from their own Claude Code history. Verdict: install, skip, try or swap.
 
-The link is `$ARGUMENTS`. If it is empty, ask for a GitHub link and stop.
+The link is `$ARGUMENTS`. If it is empty, find the CLI (next section), then follow "No link" at the end instead of steps 1 to 7.
 
 ## Find the CLI once
 
@@ -160,3 +160,13 @@ End in chat with the verdict in 3 lines:
 1. The headline. When `at_home` is not empty: `We have <candidate> at home. The <candidate> at home: <skill>.` Otherwise the verdict word (for example `Try for 14 days.`).
 2. The strongest reason, with its number or source.
 3. What to do next (for `try`: the check date and what to check; for `swap`: the skill to remove), and the page path and the `report.md` path.
+
+## No link
+
+Run `CLI overview` once. It reads only skill names and counts, no prompts. Say in chat, with its numbers:
+
+1. "You have <installed> skills and commands installed. <never_run> never ran in your last <sessions> sessions (<days> days)."
+2. "Together they add about <never_run_always_on_tokens> tokens to every session." Leave this line out if it is 0.
+3. Up to 5 names from `never_run_names`, then: "Paste a GitHub link to a skill you're thinking of installing, and I'll check if you already have it at home."
+
+If `enough_history` is false, say the history is too thin to judge yet instead of line 1. Nothing is turned off or removed.
