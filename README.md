@@ -1,14 +1,20 @@
 # we-have-it-at-home
 
-Before you install a Claude Code skill, plugin or skills repo, point this at its GitHub link.
-It reads the candidate as text, reads your local Claude Code history and installed skills, and asks you three questions.
-Then it says install, skip, try it for a while, or swap it for a skill you already have, and opens a one-page result. It also writes `report.md`, the same report as plain markdown with no private details, for when you can't open the page (a phone, Remote Control).
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](#requirements)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](#install)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](#what-it-does-to-your-files)
+[![Runs locally](https://img.shields.io/badge/runs-locally-555555)](#what-it-does-to-your-files)
 
-## Requirements
+**Before you install another Claude Code skill, check whether you already have it.**
 
-Python 3.10 or newer, and git (to download the link you check). Claude Code runs the scripts with `python3`.
+Give it the GitHub link of a skill, plugin or skills repo. It reads that repo, reads your own Claude Code history and
+the skills you already have, asks you three short questions, and gives one verdict: **install**, **skip**, **try it
+for a while**, or **swap it** for something you already have.
 
 ## Install
+
+In Claude Code, run these two commands:
 
 ```
 /plugin marketplace add cam4phor/we-have-it-at-home
@@ -18,23 +24,58 @@ Python 3.10 or newer, and git (to download the link you check). Claude Code runs
 ## Use
 
 ```
-/we-have-it-at-home <github link>
+/we-have-it-at-home:we-have-it-at-home https://github.com/github/spec-kit
 ```
 
-Example: `/we-have-it-at-home https://github.com/github/spec-kit`. Also takes `owner/repo`, GitHub `tree/...` and `blob/...` links, or a local folder.
+It also takes `owner/repo`, GitHub `tree/...` and `blob/...` links, and local folders.
 
-Run it with no link to see how many of your installed skills never ran, and how many tokens they add to every session.
+Run it with no link to see how many of your installed skills have never run, and how many tokens they add to every
+session.
 
-Depending on your Claude Code version, the command may show namespaced as `/we-have-it-at-home:we-have-it-at-home` (to be confirmed).
+A check takes a few minutes. At the end it opens a one-page result in your browser and writes the same result as
+plain markdown (`report.md`) for when you can't open a page, for example on your phone.
 
-## Privacy
+## What it does to your files
 
-Everything runs locally with the Python standard library. Nothing is installed or sent anywhere; the only network call is one shallow download of the link you give (`git clone`, or `git fetch` for a link to a commit), and nothing from it is run. Results (`page.html`, `report.md`) are written to `~/.claude/we-have-it-at-home/<run>/`. The page hides prompt snippets and project names until you click "Show details", and swaps any project name in the visible text for "a project". The hidden details are still inside `page.html`, so share a screenshot of the page, not the file.
+- **Reads, never changes:** your Claude Code history (`~/.claude/projects/`), your settings, and the skills and
+  plugins you have installed.
+- **Downloads one thing:** a shallow copy of the link you give it (`git clone --depth 1`, no submodules, no large
+  files). Nothing from that copy is installed or run.
+- **Writes only to its own folder:** each check gets `~/.claude/we-have-it-at-home/<date-time>/`, holding the
+  downloaded copy, the result page (`page.html`), `report.md`, and the working files behind them.
+- **Sends nothing anywhere itself:** the scripts use only the Python standard library and make no network calls
+  besides that one download. Claude reads their output in your session, the same as any other file.
+- **Hides private details on the page:** prompt snippets and project names stay hidden until you click "Show
+  details". They are still inside `page.html`, so share a screenshot of the page, not the file. `report.md` leaves
+  them out completely.
+
+## Remove
+
+```
+/plugin uninstall we-have-it-at-home@we-have-it-at-home
+/plugin marketplace remove we-have-it-at-home
+```
+
+Then delete `~/.claude/we-have-it-at-home/` if you want the past results gone too.
+
+## Requirements
+
+- Claude Code with plugin support
+- Python 3.10 or newer, available as `python3`
+- git
+
+Tested on macOS.
+
+## Development
+
+Run the tests from the repo folder:
+
+```
+python3 -m unittest
+```
+
+Run `git config core.hooksPath .githooks` to turn on the pre-commit check that blocks private paths and emails.
 
 ## Licence
 
-MIT, see `LICENSE`.
-
-## Contributing
-
-Run `git config core.hooksPath .githooks` to turn on the pre-commit check that blocks private paths and emails.
+MIT, see [LICENSE](LICENSE).
