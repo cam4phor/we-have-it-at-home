@@ -190,7 +190,7 @@ def render(report, out):
                      f'<p class="under">The {e(name)} at home: {e(installed)}</p>')
     else:
         parts.append(f'<h1>{e(word)}</h1><div class="mark"></div>')
-    if c.get("link"):
+    if re.match(r"https?://", str(c.get("link") or "")):
         parts.append(f'<p class="soft"><a href="{e(c["link"])}">{e(name)}</a></p>')
 
     when = ""
@@ -275,7 +275,7 @@ def render(report, out):
 def _m(v):
     """Make user-supplied text safe in markdown: one line, no HTML, tables or code spans."""
     t = " ".join(str(v if v is not None else "").split())
-    for ch in ("<", ">", "|", "`"):
+    for ch in ("<", ">", "|", "`", "[", "]", "!"):
         t = t.replace(ch, "\\" + ch)
     return re.sub(r"^(\s*)#", r"\1\\#", t)
 

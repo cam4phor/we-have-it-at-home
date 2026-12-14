@@ -260,7 +260,23 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(got, (dest / "skills/x").resolve())
             self.assertEqual([c[c.index("--branch") + 1] for c in calls], ["feature", "feature/foo"])
             for c in calls:
-                self.assertEqual(c[:2], ["git", "clone"])
+                self.assertEqual(c[0], "git")
+                self.assertEqual(c[1:1 + len(candidate._GIT_SAFE)], candidate._GIT_SAFE)
+                self.assertEqual(c[1 + len(candidate._GIT_SAFE)], "clone")
+
+    def test_long_description_is_capped(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "SKILL.md"
+            p.write_text("---\nname: s\ndescription: " + "a" * 5000 + "\n---\n")
+            self.assertLessEqual(len(candidate._entry("s", "SKILL.md", p)["description"]), candidate._DESC_MAX + 2)
+
+    def test_git_runs_with_links_hooks_and_file_remotes_off(self):
+        seen = []
+        with mock.patch("subprocess.run", side_effect=lambda cmd, **kw: seen.append(cmd)):
+            candidate._git(["git", "clone", "u", "d"])
+        cmd = " ".join(seen[0])
+        for flag in ("core.symlinks=false", "core.hooksPath=/dev/null", "protocol.file.allow=never"):
+            self.assertIn("-c " + flag, cmd)
 
     def test_slash_ref_gives_up_after_three_segments(self):
         r = candidate.resolve_link("https://github.com/o/r/tree/a/b/c/d/e")

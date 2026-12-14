@@ -19,6 +19,8 @@ _OUTSIDE = "That link points outside the repo"
 _SHA = re.compile(r"[0-9a-fA-F]{40}")
 _MAX_REF_PARTS = 3  # a ref like feature/foo/bar: tried 1, 2, then 3 segments long
 _GIT_ENV = {"GIT_LFS_SKIP_SMUDGE": "1", "GIT_TERMINAL_PROMPT": "0"}
+# Links come down as plain files, no hooks run, and no local-file remotes are followed.
+_GIT_SAFE = ["-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never"]
 _SKIP_DIRS = {"node_modules", "__pycache__", "venv"}
 # Maintainer-only folders: not what a user gets. Dot-folders (.github, .git, ...) are skipped too,
 # except the two Claude Code reads from a repo it is pointed at.
@@ -35,6 +37,7 @@ _LANG_DIRS = {"python", "py", "node", "js"}
 _EXT_PREF = {".sh": 0, ".py": 1, ".js": 2, ".ts": 3, ".ps1": 4}
 _MAX_FILES = 30
 _PLUGIN_JSON = ".claude-plugin/plugin.json"
+_DESC_MAX = 1024  # Claude Code's own cap on a skill description
 _CMD_START = re.compile(
     r"^(?:uv|uvx|pip|pip3|pipx|npm|npx|brew|curl|/plugin|claude\s+plugin)(?:\s|$)", re.I)
 _PLUGIN_CMD = re.compile(r"^(?:/plugin|claude\s+plugin)(?:\s|$)", re.I)
@@ -93,7 +96,7 @@ def resolve_link(link: str) -> dict:
 
 
 def _git(cmd):
-    subprocess.run(cmd, env={**os.environ, **_GIT_ENV}, timeout=120, check=True)
+    subprocess.run(cmd[:1] + _GIT_SAFE + cmd[1:], env={**os.environ, **_GIT_ENV}, timeout=120, check=True)
 
 
 def _download(url, ref, dest):
@@ -175,7 +178,10 @@ def _json(path: Path) -> dict:
 
 
 def _entry(name, rel, path):
-    return {"name": name, "description": read_frontmatter(path).get("description", ""), "path": rel}
+    desc = read_frontmatter(path).get("description", "")
+    if len(desc) > _DESC_MAX:
+        desc = desc[:_DESC_MAX] + " …"
+    return {"name": name, "description": desc, "path": rel}
 
 
 _TOML_KV = re.compile(r"""^\s*["']?([\w.-]+)["']?\s*=\s*(?:"([^"]*)"|'([^']*)')""")

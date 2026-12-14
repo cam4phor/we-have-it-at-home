@@ -179,12 +179,12 @@ class CliTest(unittest.TestCase):
         self.assertTrue(out.is_dir())
 
     def test_old_python_gets_json_error(self):
-        code = ("import sys,runpy; sys.version_info=(3,9,6); sys.argv=['wehave_cli','installed'];"
+        code = ("import sys,runpy; sys.version_info=(3,8,10); sys.argv=['wehave_cli','installed'];"
                 "runpy.run_path(sys.argv_path, run_name='__main__')").replace(
                     "sys.argv_path", repr(str(CLI)))
         p = subprocess.run(["python3", "-I", "-c", code], capture_output=True, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertEqual(json.loads(p.stdout), {"error": "Needs Python 3.10 or newer"})
+        self.assertEqual(json.loads(p.stdout), {"error": "Needs Python 3.9 or newer"})
         self.assertNotIn("Traceback", p.stderr)
 
     @unittest.skipUnless(Path("/usr/bin/python3").exists(), "no system python")

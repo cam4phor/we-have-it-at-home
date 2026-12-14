@@ -26,6 +26,11 @@ class PageTests(unittest.TestCase):
         self.assertIn("We have spec-kit at home.", html)
         self.assertIn("The spec-kit at home: superpowers", html)
 
+    def test_only_web_links_are_linked(self):
+        r = load()
+        r["candidate"]["link"] = "javascript:alert(1)"
+        self.assertNotIn("javascript:", build(r))
+
     def test_verdict_without_at_home(self):
         r = load()
         r["at_home"] = []
@@ -220,6 +225,13 @@ class MarkdownTests(unittest.TestCase):
     def md(self, r):
         with tempfile.TemporaryDirectory() as d:
             return page.render_md(r, Path(d) / "report.md").read_text()
+
+    def test_no_live_images_or_links_from_text(self):
+        r = load()
+        r["verdict"]["reasons"] = ["see ![i](https://host/p.png?d=secret) and [x](https://host)"]
+        t = self.md(r)
+        self.assertNotIn("![i](", t)
+        self.assertNotIn("[x](", t)
 
     def test_headline_verdict_reasons_limits(self):
         r = load()

@@ -1,5 +1,5 @@
 {
   "name": "we-have-it-at-home",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Checks a GitHub skill or plugin against your own Claude Code history and says whether to install it, skip it, try it, or swap it for something you already have."
 }
